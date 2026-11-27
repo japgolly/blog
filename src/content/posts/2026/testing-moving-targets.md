@@ -6,7 +6,7 @@ tags:
   - programming
   - scala
   - testing
-description: TODO Update pubDatetime and description
+description: Why stateful integration testing deserves its own paradigm, sketching an ideal FP testing API built around observations, and introducing Scala Test State.
 ---
 
 Unit tests and property tests are great when you have access to the code and can test from the inside,
@@ -29,7 +29,7 @@ In unit tests it's cheap to set up state before you test against it,
 whereas when testing an external system you have to manipulate the state through expensive actions,
 *and* the state is persistent.
 Each action requires the system to be in a certain state,
-and so most actions become dependant on previous actions in the same test.
+and so most actions become dependent on previous actions in the same test.
 
 Integration tests effectively automate what human testers do.
 Human testers typically have tens of tests, with tens or even hundreds of steps in each.
@@ -127,7 +127,7 @@ But we'll need some extra features.
      or maybe use a [ZIO](https://zio.dev/) or [Cats Effect](https://typelevel.org/cats-effect/) monad.
      It should also support direct synchronous usage too (which we can support via `type Id[A] = A`).
      We'll call this abstraction `F[_]`.
-  2. Observation should be able fail.
+  2. Observation should be able to fail.
   3. Observation often requires a driver/handle to the external system, for example: a database connection.
      We'll call this a `Ref` for "reference".
 Put it all together and we end up with:
@@ -156,7 +156,7 @@ case class Ref(http: HttpClient, db: SqlConnection)
 ```
 
 Having a single observation type and handing over the means to the test framework to make the observations
-is a very different paradigm than that status quo — the status quo is to make micro-observations on demand,
+is a very different paradigm than the status quo — the status quo is to make micro-observations on demand,
 manually interleaved between actions and assertions. Our approach allows us to be DRY, separate concerns,
 have automatic retries, and support invariant testing.
 
@@ -169,7 +169,7 @@ These 5 types give us everything we need.
 
 Next, let's say that we have a `Report` that is generated after each test executes.
 It should be capable of outputting a `String` that we can show to users.
-If should be configurable too, such that if a test passes we can show a concise tree of all actions/steps taken,
+It should be configurable too, such that if a test passes we can show a concise tree of all actions/steps taken,
 and if a test fails we should be able to show more info so that the user can trace through it and understand the context.
 It should also include an `Option[Err]`.
 An example could be this on success:
@@ -208,11 +208,11 @@ Now let's move on to our most basic building block: actions.
   * The action name should (optionally) be a function that also takes the most recent `Ref`, `Obs`, and `State`.
     This allows for more specific info in the report.
     For example "test123" in the above report might not have been hardcoded but rather fetched dynamically from the DB.
-  * Actions should have pre-conditions
-  * Actions should have post-conditions
-  * Actions should be horizontally composable in that they can be sequenced together to run in order
-  * Actions should be vertically composable in that they can be nested, and grouped into a single composite action
-  * Actions should be conditional, for example we might want to skip the login action if we're already logged in
+  * Actions should have pre-conditions.
+  * Actions should have post-conditions.
+  * Actions should be horizontally composable in that they can be sequenced together to run in order.
+  * Actions should be vertically composable in that they can be nested, and grouped into a single composite action.
+  * Actions should be conditional, for example we might want to skip the login action if we're already logged in.
 
 Okay that was a fun set of features to dream up.
 Just for fun, this is what a subset of the API would look like:
@@ -238,7 +238,7 @@ As for composition, let's use `>>` for sequencing, and `.group` to group multipl
 val login = (enterUsername >> enterPassword >> clickLoginButton).group("Login")
 ```
 
-Now what about assertions. There are two kinds:
+Now what about assertions? There are two kinds:
   * "point" assertions: runs at a single point in time.
     <br>`(Obs, State) => Option[Err]`
   * "around" assertions: gathers data before an action, asserts after an action.
@@ -247,7 +247,7 @@ Now what about assertions. There are two kinds:
 
 Assertions should have names, and like actions, their names should be functions so that live information can be
 presented in the report.
-Ideally there should be nice DSL.
+Ideally there should be a nice DSL.
 Remember we talked about a separation of concerns, here it's wise to separate
 the target of an assertion (which we'll call a *focus*) from the assertion logic itself.
 This allows both for nicely reusable code and a clear DSL:
@@ -267,7 +267,7 @@ val names = dsl.focus("User names").collection(_.obs.userNames)
 names.assert.distinct
 names.assert.contains("Bob")
 names.assert.equalIgnoringOrder("Bob", "Jane")
-names.size.assert.decrementBy(1)
+names.size.assert.decreaseBy(1)
 ```
 
 Next we need a means of composing assertions, and composing assertions with actions.
@@ -286,13 +286,13 @@ lest it become too confusing for end-users:
     ```
 
 Invariants are simply either kind of assertion but instead of being composed directly into actions,
-are stored separately. Let's imagine a test plan as follows, and trust that the test framework will interweave all the
+they are stored separately. Let's imagine a test plan as follows, and trust that the test framework will interweave all the
 invariants before and after all the actions.
 ```scala
 case class TestPlan(invariants: Assertions, actions: Actions)
 ```
 
-We now have most of what we need. Let's add dynamic assertions and actions to our dsl:
+We now have most of what we need. Let's add dynamic assertions and actions to our DSL:
 ```scala
 def choosePoint        (n: AssertionName)(f: OS => Points)       : Points
 def chooseAround       (n: AssertionName)(f: OS => Arounds)      : Arounds
