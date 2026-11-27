@@ -27,7 +27,7 @@ Integration tests are typically large, in that each test is comprised of many ac
 
 In unit tests it's cheap to set up state before you test against it,
 whereas when testing an external system you have to manipulate the state through expensive actions,
-*and* the state is persistent.
+_and_ the state is persistent.
 Each action requires the system to be in a certain state,
 and so most actions become dependent on previous actions in the same test.
 
@@ -47,20 +47,24 @@ most test frameworks will throw an exception on the first failure.
 When we're writing large test scripts it isn't helpful to get a single failure such as
 `AssertionFailed: Got 2, expected 1`.
 I want to know:
-  * Got 2 what? Expected 1 what?
-  * Was there more than a single failure?
-  * Whereabouts in the test script did the failure occur?
-  * What was the state of the system leading up to the failure?
+
+- Got 2 what? Expected 1 what?
+- Was there more than a single failure?
+- Whereabouts in the test script did the failure occur?
+- What was the state of the system leading up to the failure?
 
 As for comprehensibility of the code,
 I want a non-programming human tester to be able to understand the code.
 That means a separation of concerns so that actions and assertions are stated
-in such a way that the *what* is separated from the *how*.
+in such a way that the _what_ is separated from the _how_.
 For example if we were testing a website, I want to see something like `clickLoginButton()` rather than
+
 ```scala
 driver.find("form.login button")[2].click()
 ```
+
 I want to see something like `assertUserCount.increasedBy(1)` rather than
+
 ```scala
 val userCountBefore = driver.find("#users span")[4].text.toInt
 login()
@@ -85,12 +89,12 @@ inspection so that you fail early rather than make a false observation and have 
 
 As a functional programmer, I want an FP solution.
 I don't just want to chuck everything in an `IO` monad so I can tick a box that makes me feel warm and fuzzy.
-No, I want the *benefits* of common FP practices:
+No, I want the _benefits_ of common FP practices:
 composability and reasonability via concepts like immutability, referential transparency, and parametricity.
 
 I want to be able to encode invariants.
 I want to be able to specify things like
-*"the count of users in the user panel list should always match the number of users displayed in the summary"*.
+_"the count of users in the user panel list should always match the number of users displayed in the summary"_.
 Invariants should always hold true, they should be specified once,
 and they should be automatically checked at every step of the test.
 
@@ -101,7 +105,7 @@ generate 1000 random (smart) actions and test it out.
 
 Ideally our solution should be able to keep track of its own internal state too.
 That would allow us to write invariants like
-*"the number of users on the screen should always match the number of users in our internal state",*
+_"the number of users on the screen should always match the number of users in our internal state",_
 and then we simply update our internal state on certain actions,
 allowing us to avoid manually testing the same condition everywhere.
 
@@ -113,29 +117,33 @@ ways.
 Let's dream up our ideal solution.
 First we'll start off with some concepts.
 
-The main concept in our solution that differentiates it from other solutions, is *observation*.
+The main concept in our solution that differentiates it from other solutions, is _observation_.
 We want to take an observation of the external system and record everything we care about in a single value.
 This can be a product for multiple values, a sum type for a choice of values, or any combination of both.
 We should be able to declare the means of observation once and allow our shiny new test framework to fetch
 new observations whenever it deems necessary, like between actions, and on retry. So basically:
+
 ```scala
 type Observer[Obs] = () => Obs
 ```
 
 But we'll need some extra features.
-  1. It should support various execution models; we might want it to be async and have to wrap it in a `Future`,
-     or maybe use a [ZIO](https://zio.dev/) or [Cats Effect](https://typelevel.org/cats-effect/) monad.
-     It should also support direct synchronous usage too (which we can support via `type Id[A] = A`).
-     We'll call this abstraction `F[_]`.
-  2. Observation should be able to fail.
-  3. Observation often requires a driver/handle to the external system, for example: a database connection.
-     We'll call this a `Ref` for "reference".
-Put it all together and we end up with:
+
+1. It should support various execution models; we might want it to be async and have to wrap it in a `Future`,
+   or maybe use a [ZIO](https://zio.dev/) or [Cats Effect](https://typelevel.org/cats-effect/) monad.
+   It should also support direct synchronous usage too (which we can support via `type Id[A] = A`).
+   We'll call this abstraction `F[_]`.
+2. Observation should be able to fail.
+3. Observation often requires a driver/handle to the external system, for example: a database connection.
+   We'll call this a `Ref` for "reference".
+   Put it all together and we end up with:
+
 ```scala
 type Observer[F[_], Ref, Obs, Err] = Ref => F[Err Or Obs]
 ```
 
 An example observation could look like this:
+
 ```scala
 class Obs(db: SqlConnection) {
 
@@ -151,6 +159,7 @@ class Obs(db: SqlConnection) {
 ```
 
 If you need multiple references, simply create your own composite, example:
+
 ```scala
 case class Ref(http: HttpClient, db: SqlConnection)
 ```
@@ -161,9 +170,11 @@ manually interleaved between actions and assertions. Our approach allows us to b
 have automatic retries, and support invariant testing.
 
 Next we'll create a DSL:
+
 ```scala
 class Dsl[F[_], Ref, Obs, State, Err]
 ```
+
 We've added a new abstract type `State` to denote internal state tracking that we mentioned in the previous section.
 These 5 types give us everything we need.
 
@@ -173,6 +184,7 @@ It should be configurable too, such that if a test passes we can show a concise 
 and if a test fails we should be able to show more info so that the user can trace through it and understand the context.
 It should also include an `Option[Err]`.
 An example could be this on success:
+
 ```txt
 ✓ Main test
   ✓ Login
@@ -182,7 +194,9 @@ An example could be this on success:
 ✓ All pass.
 Performed 23 actions, 19 checks.
 ```
+
 And this on failure:
+
 ```txt
 ✘ Main test
   ✘ Login
@@ -201,21 +215,23 @@ Performed 3 actions, 3 checks.
 Ideally it would be nice and colourful too.
 
 Now let's move on to our most basic building block: actions.
-  * Each action should have a name, and a function that acts.
-  * It should be able to fail.
-  * It should be able to update the internal state on success.
-  * The acting function should have access to the most recent `Ref`, `Obs`, and `State`.
-  * The action name should (optionally) be a function that also takes the most recent `Ref`, `Obs`, and `State`.
-    This allows for more specific info in the report.
-    For example "test123" in the above report might not have been hardcoded but rather fetched dynamically from the DB.
-  * Actions should have pre-conditions.
-  * Actions should have post-conditions.
-  * Actions should be horizontally composable in that they can be sequenced together to run in order.
-  * Actions should be vertically composable in that they can be nested, and grouped into a single composite action.
-  * Actions should be conditional, for example we might want to skip the login action if we're already logged in.
+
+- Each action should have a name, and a function that acts.
+- It should be able to fail.
+- It should be able to update the internal state on success.
+- The acting function should have access to the most recent `Ref`, `Obs`, and `State`.
+- The action name should (optionally) be a function that also takes the most recent `Ref`, `Obs`, and `State`.
+  This allows for more specific info in the report.
+  For example "test123" in the above report might not have been hardcoded but rather fetched dynamically from the DB.
+- Actions should have pre-conditions.
+- Actions should have post-conditions.
+- Actions should be horizontally composable in that they can be sequenced together to run in order.
+- Actions should be vertically composable in that they can be nested, and grouped into a single composite action.
+- Actions should be conditional, for example we might want to skip the login action if we're already logged in.
 
 Okay that was a fun set of features to dream up.
 Just for fun, this is what a subset of the API would look like:
+
 ```scala
 case class ROS[R, O, S](ref: R, obs: O, state: S)
 
@@ -225,6 +241,7 @@ case class SingleAction[F[_], R, O, S, E](
 ```
 
 Hairy! Good thing we can hide it all behind a nice DSL so that usage looks like this:
+
 ```scala
 val clickLoginButton =
   dsl.action("Click Login")(_.obs.loginButton.click) // simple name, simple action
@@ -239,18 +256,20 @@ val login = (enterUsername >> enterPassword >> clickLoginButton).group("Login")
 ```
 
 Now what about assertions? There are two kinds:
-  * "point" assertions: runs at a single point in time.
-    <br>`(Obs, State) => Option[Err]`
-  * "around" assertions: gathers data before an action, asserts after an action.
-    For example: *"assert the user count increases by 1"*.
-    <br>`(before: (Obs, State) => A, test: (Obs, State, A) => Option[Err])`
+
+- "point" assertions: runs at a single point in time.
+  <br>`(Obs, State) => Option[Err]`
+- "around" assertions: gathers data before an action, asserts after an action.
+  For example: _"assert the user count increases by 1"_.
+  <br>`(before: (Obs, State) => A, test: (Obs, State, A) => Option[Err])`
 
 Assertions should have names, and like actions, their names should be functions so that live information can be
 presented in the report.
 Ideally there should be a nice DSL.
 Remember we talked about a separation of concerns, here it's wise to separate
-the target of an assertion (which we'll call a *focus*) from the assertion logic itself.
+the target of an assertion (which we'll call a _focus_) from the assertion logic itself.
 This allows both for nicely reusable code and a clear DSL:
+
 ```scala
 // Focus on a single value
 val balance = dsl.focus("Money remaining").value(_.obs.balance)
@@ -273,26 +292,29 @@ names.size.assert.decreaseBy(1)
 Next we need a means of composing assertions, and composing assertions with actions.
 I'm going to introduce 2 more symbolic operators and then we'll stop at a grand total of 3,
 lest it become too confusing for end-users:
+
 1. `&` for composing assertions together.
-    ```scala
-    balance.assert(0) & names.assert.contains("Bob")
-    ```
+   ```scala
+   balance.assert(0) & names.assert.contains("Bob")
+   ```
 1. `+>` for composing actions and assertions.
-    Here we'll allow `preCondition +> action` and `action +> postCondition` so that the `+` indicates we're mixing an
-    assertion into an action, and the `>` continues to denote sequence of events. Therefore we can do this:
-    ```scala
-    balance.assert(0) +> deposit(100) +> balance.assert(100)
-      >> withdraw(10) +> balance.assert(90)
-    ```
+   Here we'll allow `preCondition +> action` and `action +> postCondition` so that the `+` indicates we're mixing an
+   assertion into an action, and the `>` continues to denote sequence of events. Therefore we can do this:
+   ```scala
+   balance.assert(0) +> deposit(100) +> balance.assert(100)
+     >> withdraw(10) +> balance.assert(90)
+   ```
 
 Invariants are simply either kind of assertion but instead of being composed directly into actions,
 they are stored separately. Let's imagine a test plan as follows, and trust that the test framework will interweave all the
 invariants before and after all the actions.
+
 ```scala
 case class TestPlan(invariants: Assertions, actions: Actions)
 ```
 
 We now have most of what we need. Let's add dynamic assertions and actions to our DSL:
+
 ```scala
 def choosePoint        (n: AssertionName)(f: OS => Points)       : Points
 def chooseAround       (n: AssertionName)(f: OS => Arounds)      : Arounds
@@ -325,6 +347,7 @@ It also comes with other features but that's a topic for another blog post.
 ---
 
 > [!DANGER] TODO
+
 ```
 Example: integration testing a backend REST service
 Maybe we target a UA environment and run these tests on daily cron
