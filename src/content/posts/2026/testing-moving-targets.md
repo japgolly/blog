@@ -22,7 +22,7 @@ We'll discuss goals and ideals, sketch a solution idea, then talk about an exist
 
 ## What makes integration testing different?
 
-Unit and property tests are typically small, and only test a little bit of functionality at a time.
+Unit and property tests are typically small, and only test a little functionality at a time.
 Integration tests are typically large, in that each test is comprised of many actions and assertions.
 
 In unit tests it's cheap to set up state before you test against it,
@@ -31,9 +31,19 @@ _and_ the state is persistent.
 Each action requires the system to be in a certain state,
 and so most actions become dependent on previous actions in the same test.
 
+In unit tests calling a function is immediate.
+In integration tests there's often a delay between an action completing and the state settling —
+for example, DOM updates take time, new resources might need to be fetched,
+or state might have to trickle through to other microservices.
+
 Integration tests effectively automate what human testers do.
 Human testers typically have tens of tests, with tens or even hundreds of steps in each.
 As such, writing automated integration tests is effectively like writing large test scripts.
+
+When a unit test fails you can easily re-run it and add debugging.
+When an integration test fails, especially in on a nightly QA run or in CI,
+you often can't step through it, and the environment may have already moved on or been torn down,
+making it hard to debug failures.
 
 ## An ideal solution
 
