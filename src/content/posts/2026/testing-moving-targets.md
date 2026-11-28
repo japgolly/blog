@@ -184,6 +184,10 @@ is a very different paradigm than the status quo — the status quo is to make m
 manually interleaved between actions and assertions. Our approach allows us to be DRY, separate concerns,
 have automatic retries, and support invariant testing.
 
+Note that `Obs` doesn't have to observe your entire system on every step — you scope it to what a given test suite
+actually cares about. For a multi-page webapp, for instance, `Obs` is often a sum type representing whichever screen
+or view is currently active, so each observation only inspects what's actually visible.
+
 Next we'll create a DSL:
 
 ```scala
@@ -380,14 +384,20 @@ and discussed why its needs are different from that of an ordinary unit testing 
 ## An existing solution
 
 This topic is near and dear to my heart as I've spent many years doing extensive webapp testing using this approach.
-It's a topic that brings me joy and I don't know of any other libraries like it.
+It's a topic that brings me joy and I don't know of any other libraries quite like it.
+
+Patterns like the Page Object Model help separate the _what_ from the _how_, and tools like ScalaCheck's `Commands`
+or Hypothesis handle stateful property testing,
+but nothing (that I'm aware of) brings together all the features we sketched:
+first-class observations, invariants, retries, rich reports, a composable (optionally-FP) DSL,
+and the ability to write test scripts like a human tester would write.
 
 I've created such a library for Scala called [Scala Test State](https://github.com/japgolly/test-state).
 It's available for Scala and Scala.js,
 and has extension modules for [ZIO](https://zio.dev/) and [Cats Effect](https://typelevel.org/cats-effect/).
 
 In one case at $WORK, I used it to rewrite a Selenium-based test suite, cutting runtime from 24 hours down to 20 minutes.
-It's battle-tested by real-world usage.
+It's quietly been around for years at this point, and is battle-tested by real-world usage.
 
 (I'll talk more about using it for webapp testing in another blog post.)
 
@@ -406,7 +416,7 @@ We'll use [Cats Effect](https://typelevel.org/cats-effect/) for our execution mo
 [Tapir](https://tapir.softwaremill.com/) for our HTTP endpoint specification, and
 [sttp](https://sttp.softwaremill.com/) as our HTTP client.
 
-We'll test a service with three endpoints:
+We'll test a simple service with three endpoints:
 
 ```txt
 GET    /users/{id}
