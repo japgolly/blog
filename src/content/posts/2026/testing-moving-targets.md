@@ -39,6 +39,8 @@ As such, writing automated integration tests is effectively like writing large t
 
 Let's talk about what an ideal solution would look like.
 
+### Comprehensibility
+
 My first goal is comprehensibility.
 There are two sides to this: comprehensibility of the code and comprehensibility of the results.
 
@@ -60,17 +62,19 @@ in such a way that the _what_ is separated from the _how_.
 For example if we were testing a website, I want to see something like `clickLoginButton()` rather than
 
 ```scala
-driver.find("form.login button")[2].click()
+driver.find("form.login button")(2).click()
 ```
 
 I want to see something like `assertUserCount.increasedBy(1)` rather than
 
 ```scala
-val userCountBefore = driver.find("#users span")[4].text.toInt
+val userCountBefore = driver.find("#users span")(4).text.toInt
 login()
-val userCountAfter = driver.find("#users span")[4].text.toInt
+val userCountAfter = driver.find("#users span")(4).text.toInt
 assertEquals(userCountAfter - userCountBefore, 1)
 ```
+
+### Separation of concerns & DRY
 
 Going further with a separation of concerns, I want
 actions, assertions, internal state, external state observation, and test definitions to all be separate concepts.
@@ -81,16 +85,22 @@ Inspecting the state of an external system is often brittle because there are no
 A change in the external system can often result in changes to the integration tests to keep them in sync.
 Having precisely one place to change per external system change is efficient and maintainable.
 
+### Robustness
+
 I want my tests to be robust. I don't want them to be flaky.
 That means I want things like automatic retries, for example when we're waiting for a state change to appear.
 An assertion that fails now might not fail in a second or two.
 I also want my observations of the external state to be resilient — sometimes that means being more specific in your
 inspection so that you fail early rather than make a false observation and have tests fail for confusing reasons.
 
+### Functional programming
+
 As a functional programmer, I want an FP solution.
 I don't just want to chuck everything in an `IO` monad so I can tick a box that makes me feel warm and fuzzy.
 No, I want the _benefits_ of common FP practices:
 composability and reasonability via concepts like immutability, referential transparency, and parametricity.
+
+### Invariants, state, and property testing
 
 I want to be able to encode invariants.
 I want to be able to specify things like
@@ -109,7 +119,7 @@ _"the number of users on the screen should always match the number of users in o
 and then we simply update our internal state on certain actions,
 allowing us to avoid manually testing the same condition everywhere.
 
-Finally we should allow state-machine based testing for domains in which the target system's state changes in complex
+Finally, we should allow state-machine based testing for domains in which the target system's state changes in complex
 ways.
 
 ## Sketching an API
@@ -117,8 +127,13 @@ ways.
 Let's dream up our ideal solution.
 First we'll start off with some concepts.
 
+### Observation
+
 The main concept in our solution that differentiates it from other solutions, is _observation_.
-We want to take an observation of the external system and record everything we care about in a single value.
+Whereas the external system is a stateful, moving target, we want to take a snapshot of its state
+at a given point in time.
+
+We'll take an observation of the external system and record everything we care about in a single value.
 This can be a product for multiple values, a sum type for a choice of values, or any combination of both.
 We should be able to declare the means of observation once and allow our shiny new test framework to fetch
 new observations whenever it deems necessary, like between actions, and on retry. So basically:
@@ -178,6 +193,8 @@ class Dsl[F[_], Ref, Obs, State, Err]
 We've added a new abstract type `State` to denote internal state tracking that we mentioned in the previous section.
 These 5 types give us everything we need.
 
+### Reports
+
 Next, let's say that we have a `Report` that is generated after each test executes.
 It should be capable of outputting a `String` that we can show to users.
 It should be configurable too, such that if a test passes we can show a concise tree of all actions/steps taken,
@@ -214,6 +231,8 @@ Performed 3 actions, 3 checks.
 
 Ideally it would be nice and colourful too.
 
+### Actions
+
 Now let's move on to our most basic building block: actions.
 
 - Each action should have a name, and a function that acts.
@@ -240,7 +259,14 @@ case class SingleAction[F[_], R, O, S, E](
   act : ROS[R,O,S] => Option[() => F[E Or (O => E Or S)]])
 ```
 
-Hairy! Good thing we can hide it all behind a nice DSL so that usage looks like this:
+Hairy! The types tell a story:
+the `Option` is there to indicate an action can be skipped if its conditions aren't met;
+the `() => F` is there so that when we're in synchronous mode and not using effect monads,
+we have control over when the action executes;
+the result of `F` allows for failure or a state update;
+and the state update function `O => E Or S` also allows for failure.
+
+Good thing we can hide it all behind a nice DSL so that usage looks like this:
 
 ```scala
 val clickLoginButton =
@@ -249,30 +275,37 @@ val clickLoginButton =
     .unless(_.state.isLoggedIn)                      // conditionality
 ```
 
+> [!Note]
+> When we're doing web testing, in addition to being an immutable snapshot of data,
+> it's natural for observations to also track elements on the page, as you can see from `obs.loginButton.click` above.
+> That way, all the CSS and page inspection is in one place.
+
 As for composition, let's use `>>` for sequencing, and `.group` to group multiple into a single.
 
 ```scala
 val login = (enterUsername >> enterPassword >> clickLoginButton).group("Login")
 ```
 
+### Assertions
+
 Now what about assertions? There are two kinds:
 
-- "point" assertions: runs at a single point in time.
+- "point" assertions: run at a single point in time.
   <br>`(Obs, State) => Option[Err]`
-- "around" assertions: gathers data before an action, asserts after an action.
+- "around" assertions: gather data before an action, and assert after an action.
   For example: _"assert the user count increases by 1"_.
   <br>`(before: (Obs, State) => A, test: (Obs, State, A) => Option[Err])`
 
 Assertions should have names, and like actions, their names should be functions so that live information can be
 presented in the report.
 Ideally there should be a nice DSL.
-Remember we talked about a separation of concerns, here it's wise to separate
+Remember we talked about a separation of concerns — here it's wise to separate
 the target of an assertion (which we'll call a _focus_) from the assertion logic itself.
 This allows both for nicely reusable code and a clear DSL:
 
 ```scala
 // Focus on a single value
-val balance = dsl.focus("Money remaining").value(_.obs.balance)
+val balance = dsl.focus("User's account balance").value(_.obs.balance)
 
 // Single value assertion usage
 balance.assert(0)
@@ -289,7 +322,9 @@ names.assert.equalIgnoringOrder("Bob", "Jane")
 names.size.assert.decreaseBy(1)
 ```
 
-Next we need a means of composing assertions, and composing assertions with actions.
+### Composition & Invariants
+
+Next we need a means of composing assertions together, and composing assertions with actions.
 I'm going to introduce 2 more symbolic operators and then we'll stop at a grand total of 3,
 lest it become too confusing for end-users:
 
@@ -298,8 +333,8 @@ lest it become too confusing for end-users:
    balance.assert(0) & names.assert.contains("Bob")
    ```
 1. `+>` for composing actions and assertions.
-   Here we'll allow `preCondition +> action` and `action +> postCondition` so that the `+` indicates we're mixing an
-   assertion into an action, and the `>` continues to denote sequence of events. Therefore we can do this:
+   Here we'll allow<br>`preCondition +> action` and `action +> postCondition` so that the `+` indicates we're adding an
+   assertion into an action, and the `>` continues to denote the order of events. Therefore, we can do this:
    ```scala
    balance.assert(0) +> deposit(100) +> balance.assert(100)
      >> withdraw(10) +> balance.assert(90)
@@ -316,22 +351,31 @@ case class TestPlan(invariants: Assertions, actions: Actions)
 We now have most of what we need. Let's add dynamic assertions and actions to our DSL:
 
 ```scala
-def choosePoint        (n: AssertionName)(f: OS => Points)       : Points
-def chooseAround       (n: AssertionName)(f: OS => Arounds)      : Arounds
-def chooseAction       (n: ActionName)   (f: ROS => Actions)     : Actions
-def choosePointAttempt (n: AssertionName)(f: OS => E Or Points)  : Points
-def chooseAroundAttempt(n: AssertionName)(f: OS => E Or Arounds) : Arounds
-def chooseActionAttempt(n: ActionName)   (f: ROS => E Or Actions): Actions
+case class OS(obs: O, state: S)
+case class ROS(ref: R, obs: O, state: S)
+
+def choosePoint        (n: Name)(f: OS => Points)       : Points
+def chooseAround       (n: Name)(f: OS => Arounds)      : Arounds
+def chooseAction       (n: Name)(f: ROS => Actions)     : Actions
+def choosePointAttempt (n: Name)(f: OS => E Or Points)  : Points
+def chooseAroundAttempt(n: Name)(f: OS => E Or Arounds) : Arounds
+def chooseActionAttempt(n: Name)(f: ROS => E Or Actions): Actions
 ```
 
 Now we have enough for property testing and state machine testing.
 
+### Retries
+
 Next we need retries. We're just sketching an API so it's enough to say that our engine should support retries
-when anything fails: actions, state updates, assertions. There should be a user-specifiable retry policy.
+when anything fails: actions, state updates, assertions.
+There should be a user-specifiable retry policy.
+It should also be smart enough to only retry the bits that are needed.
+For example if an action succeeds but its post-conditions fail,
+then only the observations and post-conditions should be retried, not the action.
 
 And that's about it.
 We've now dreamed up and explored what an ideal test framework for integration testing would look like,
-and discussed why its needs are different than that of an ordinary unit testing framework.
+and discussed why its needs are different from that of an ordinary unit testing framework.
 
 ## An existing solution
 
@@ -342,9 +386,12 @@ I've created such a library for Scala called [Scala Test State](https://github.c
 It's available for Scala and Scala.js,
 and has extension modules for [ZIO](https://zio.dev/) and [Cats Effect](https://typelevel.org/cats-effect/).
 
-It also comes with other features but that's a topic for another blog post.
+In one case at $WORK, I used it to rewrite Selenium-based tests down from 24 hours to 20 minutes.
+It's battle-tested by real-world usage.
 
----
+(I'll talk more about using it for webapp testing in another blog post.)
+
+## A REST server example
 
 > [!DANGER] TODO
 

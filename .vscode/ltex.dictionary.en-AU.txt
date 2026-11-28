@@ -1,0 +1,4 @@
+composability
+parametricity
+ZIO
+hardcoded
