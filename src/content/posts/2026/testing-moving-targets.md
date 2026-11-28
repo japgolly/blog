@@ -386,7 +386,7 @@ I've created such a library for Scala called [Scala Test State](https://github.c
 It's available for Scala and Scala.js,
 and has extension modules for [ZIO](https://zio.dev/) and [Cats Effect](https://typelevel.org/cats-effect/).
 
-In one case at $WORK, I used it to rewrite Selenium-based tests down from 24 hours to 20 minutes.
+In one case at $WORK, I used it to rewrite a Selenium-based test suite, cutting runtime from 24 hours down to 20 minutes.
 It's battle-tested by real-world usage.
 
 (I'll talk more about using it for webapp testing in another blog post.)
@@ -395,11 +395,12 @@ It's battle-tested by real-world usage.
 
 Let's look at a simple example of testing a JSON REST service.
 You might want to have this run against production after every deployment as a smoke test.
-Or you might run in on a schedule against your QA environment.
+Or you might run it on a schedule against your QA environment.
 
-For the sake of brevity, I'll omit some details like imports from the code snippets, but you can find the full code
-[available](https://github.com/japgolly/test-state/tree/main/examples/jvm/src/main/scala/teststate/example/rest)
-[here](https://github.com/japgolly/test-state/tree/main/examples/jvm/src/test/scala/teststate/example/rest).
+For the sake of brevity, I'll omit some details like imports from the code snippets,
+but you can find the full code on GitHub:
+[endpoints](https://github.com/japgolly/test-state/tree/main/examples/jvm/src/main/scala/teststate/example/rest)
+and [tests](https://github.com/japgolly/test-state/tree/main/examples/jvm/src/test/scala/teststate/example/rest).
 
 We'll use [Cats Effect](https://typelevel.org/cats-effect/) for our execution model,
 [Tapir](https://tapir.softwaremill.com/) for our HTTP endpoint specification, and
@@ -474,7 +475,7 @@ case class Obs(user: Option[User])
 
 case class State(userName: Option[String])
 
-val dsl = Dsl.io[Ref, Obs, State]
+val dsl = Dsl.io[Ref, Obs, State] // by default, Err=String here
 
 val userName = dsl.focus("User name").obsAndState(_.user.map(_.name), _.userName)
 
@@ -490,7 +491,7 @@ case class Ref(testUserId: UUID, baseUri: Uri, http: WebSocketBackend[IO])
 ```
 
 While we're here let's add a convenience method to make HTTP calls.
-This will take an endpoint definition, an input and return an `IO` that when executed, returns a response with either
+This takes an endpoint definition and an input, and returns an `IO` that, when executed, returns a response with either
 an error or successful output.
 
 ```scala
@@ -519,17 +520,17 @@ Now we're ready to think about actions. Firstly we'll create action definitions:
 ```scala
 def createUser(name: String) = dsl.action(s"Create user: $name").attempt { ros =>
   for {
-      now  <- IO.delay(Instant.now())
-      user  = User(ros.ref.testUserId, name, now)
-      resp <- ros.ref.call(Endpoints.userPost)(user)
-    } yield resp.body.left.toOption
-  }.updateState(_.copy(userName = Some(name)))
+    now  <- IO.delay(Instant.now())
+    user  = User(ros.ref.testUserId, name, now)
+    resp <- ros.ref.call(Endpoints.userPost)(user)
+  } yield resp.body.left.toOption
+}.updateState(_.copy(userName = Some(name)))
 
 def deleteUser = dsl.action("Delete user").attempt { ros =>
-    for {
-      resp <- ros.ref.call(Endpoints.userDelete)(ros.ref.testUserId)
-    } yield resp.body.left.toOption
-  }.updateState(_.copy(userName = None))
+  for {
+    resp <- ros.ref.call(Endpoints.userDelete)(ros.ref.testUserId)
+  } yield resp.body.left.toOption
+}.updateState(_.copy(userName = None))
 ```
 
 We're using `.attempt` so that we can return an `Option[Err]` which in our case is an `Option[String]`
@@ -552,7 +553,7 @@ def test(ref: Ref): IO[Report[String]] =
     .run()
 ```
 
-And viola, we're done.
+And voilà, we're done.
 We simply create our `Ref` outside our test and call this method.
 If we call `.assert()` on our `Report` we get this:
 
