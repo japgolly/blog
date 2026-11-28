@@ -393,10 +393,196 @@ It's battle-tested by real-world usage.
 
 ## A REST server example
 
-> [!DANGER] TODO
+Let's look at a simple example of testing a JSON REST service.
+You might want to have this run against production after every deployment as a smoke test.
+Or you might run in on a schedule against your QA environment.
 
+For the sake of brevity, I'll omit some details like imports from the code snippets, but you can find the full code
+[available](https://github.com/japgolly/test-state/tree/main/examples/jvm/src/main/scala/teststate/example/rest)
+[here](https://github.com/japgolly/test-state/tree/main/examples/jvm/src/test/scala/teststate/example/rest).
+
+We'll use [Cats Effect](https://typelevel.org/cats-effect/) for our execution model,
+[Tapir](https://tapir.softwaremill.com/) for our HTTP endpoint specification, and
+[sttp](https://sttp.softwaremill.com/) as our HTTP client.
+
+We'll test a service with three endpoints:
+
+```txt
+GET    /users/{id}
+POST   /users
+DELETE /users/{id}
 ```
-Example: integration testing a backend REST service
-Maybe we target a UA environment and run these tests on daily cron
-Maybe we target prod after every deployment
+
+Let's start by defining our user model:
+
+```scala
+case class User(id: UUID, name: String, createdAt: Instant)
 ```
+
+Next let's define our HTTP endpoints:
+
+```scala
+object Endpoints {
+
+  val userGet = endpoint
+    .get
+    .in("users" / path[UUID]("id"))
+    .errorOut(statusCode(StatusCode.NotFound).and(stringBody))
+    .out(jsonBody[User])
+
+  val userPost = endpoint
+    .post
+    .in("users")
+    .in(jsonBody[User])
+    .errorOut(statusCode(StatusCode.Conflict).and(stringBody))
+    .out(statusCode(StatusCode.Created))
+    .out(header[String]("Location"))
+    .out(jsonBody[User])
+
+  val userDelete = endpoint
+    .delete
+    .in("users" / path[UUID]("id"))
+    .errorOut(statusCode(StatusCode.NotFound).and(stringBody))
+    .out(statusCode(StatusCode.Ok))
+    .out(jsonBody[User])
+}
+```
+
+Okay now let's get to using Test State.
+First we create an object with all the imports we want to include:
+
+```scala
+object TestState
+  extends teststate.Exports      // Core
+    with teststate.ExtCatsEffect // Cats Effect support
+```
+
+We'll aim to create a simple test script that does the following:
+
+1. Assert a test user doesn't exist yet
+1. Create a test user
+1. Assert the test user exists and has the right name
+1. Delete the test user
+1. Assert the test user doesn't exist anymore
+
+Firstly, I don't want to write the assertions 3 times so let's track our expected state and use an invariant.
+For our observation we'll make a GET call to query the user in the database.
+Finally, our invariant will assert that our observed user name matches our expected one.
+
+```scala
+case class Obs(user: Option[User])
+
+case class State(userName: Option[String])
+
+val dsl = Dsl.io[Ref, Obs, State]
+
+val userName = dsl.focus("User name").obsAndState(_.user.map(_.name), _.userName)
+
+val invariant = userName.assert.equal
+```
+
+Let's allocate a UUID for the test user once outside our test.
+We'll store it in the ref.
+We'll also need to know the URL and have access to a HTTP client so those go in the ref too.
+
+```scala
+case class Ref(testUserId: UUID, baseUri: Uri, http: WebSocketBackend[IO])
+```
+
+While we're here let's add a convenience method to make HTTP calls.
+This will take an endpoint definition, an input and return an `IO` that when executed, returns a response with either
+an error or successful output.
+
+```scala
+case class Ref(testUserId: UUID, baseUri: Uri, http: WebSocketBackend[IO]) {
+  def call[I, E, O](endpoint: PublicEndpoint[I, E, O, Any])
+                   (input: I): IO[Response[Either[E, O]]] =
+    SttpClientInterpreter()
+      .toRequestThrowDecodeFailures(endpoint, Some(baseUri))
+      .apply(input)
+      .send(http)
+}
+```
+
+Next we'll create an observer to make that GET call and use our new `call` method:
+
+```scala
+val observer = dsl.observer(ref =>
+  for {
+    response <- ref.call(Endpoints.userGet)(ref.testUserId)
+  } yield Obs(response.body.toOption)
+)
+```
+
+Now we're ready to think about actions. Firstly we'll create action definitions:
+
+```scala
+def createUser(name: String) = dsl.action(s"Create user: $name").attempt { ros =>
+  for {
+      now  <- IO.delay(Instant.now())
+      user  = User(ros.ref.testUserId, name, now)
+      resp <- ros.ref.call(Endpoints.userPost)(user)
+    } yield resp.body.left.toOption
+  }.updateState(_.copy(userName = Some(name)))
+
+def deleteUser = dsl.action("Delete user").attempt { ros =>
+    for {
+      resp <- ros.ref.call(Endpoints.userDelete)(ros.ref.testUserId)
+    } yield resp.body.left.toOption
+  }.updateState(_.copy(userName = None))
+```
+
+We're using `.attempt` so that we can return an `Option[Err]` which in our case is an `Option[String]`
+which is exactly what our response `body.left.toOption` gives us.
+
+Now we're ready to write our test script. It is a simple thing:
+
+```scala
+val actions = createUser("Alice") >> deleteUser
+```
+
+Finally, we put everything together to be able to run this test:
+
+```scala
+def test(ref: Ref): IO[Report[String]] =
+  Plan(actions, invariant)
+    .withInitialState(State(None))
+    .test(observer)
+    .withRef(ref)
+    .run()
+```
+
+And viola, we're done.
+We simply create our `Ref` outside our test and call this method.
+If we call `.assert()` on our `Report` we get this:
+
+```txt
+✓ Initial state.
+✓ Create user: Alice
+✓ Delete user
+✓ All pass.
+Performed 2 actions, 3 checks in 463 ms.
+```
+
+If we ask for more detail by calling `.assert(useFailSettingsOnPass = true)`, we get this:
+
+```txt
+✓ Initial state.
+  ✓ User name should be None.
+✓ Create user: Alice
+  ✓ Action
+  ✓ Invariants
+    ✓ User name should be Some("Alice").
+✓ Delete user
+  ✓ Action
+  ✓ Invariants
+    ✓ User name should be None.
+✓ All pass.
+Performed 2 actions, 3 checks in 394 ms.
+```
+
+We've made it to the end.
+Thank you for reading this far.
+I hope this has been as much fun to read as it was to write.
+
+Stay tuned for a follow-up post on testing webapps.
