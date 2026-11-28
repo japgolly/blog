@@ -446,15 +446,13 @@ object Endpoints {
     .in("users")
     .in(jsonBody[User])
     .errorOut(statusCode(StatusCode.Conflict).and(stringBody))
-    .out(statusCode(StatusCode.Created))
+    .out(statusCode(StatusCode.Created).and(jsonBody[User]))
     .out(header[String]("Location"))
-    .out(jsonBody[User])
 
   val userDelete = endpoint
     .delete
     .in("users" / path[UUID]("id"))
     .errorOut(statusCode(StatusCode.NotFound).and(stringBody))
-    .out(statusCode(StatusCode.Ok))
     .out(jsonBody[User])
 }
 ```
@@ -485,7 +483,7 @@ case class Obs(user: Option[User])
 
 case class State(userName: Option[String])
 
-val dsl = Dsl.io[Ref, Obs, State] // by default, Err=String here
+val dsl = Dsl.io[Ref, Obs, State] // F = cats.effect.IO, Err = String
 
 val userName = dsl.focus("User name").obsAndState(_.user.map(_.name), _.userName)
 
@@ -543,7 +541,7 @@ def deleteUser = dsl.action("Delete user").attempt { ros =>
 }.updateState(_.copy(userName = None))
 ```
 
-We're using `.attempt` so that we can return an `Option[Err]` which in our case is an `Option[String]`
+We're using `.attempt` so that we can return an `Option[Err]` (which in our case is an `Option[String]`),
 which is exactly what our response `body.left.toOption` gives us.
 
 Now we're ready to write our test script. It is a simple thing:
@@ -558,7 +556,7 @@ Finally, we put everything together to be able to run this test:
 def test(ref: Ref): IO[Report[String]] =
   Plan(actions, invariant)
     .withInitialState(State(None))
-    .test(observer)
+    .withObserver(observer)
     .withRef(ref)
     .run()
 ```
