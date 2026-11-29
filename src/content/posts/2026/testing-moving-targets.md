@@ -3,8 +3,10 @@ title: Testing Moving Targets
 pubDatetime: 2026-11-27T16:00:00+11:00
 tags:
   - fp
+  - integration-testing
   - programming
   - scala
+  - test-state
   - testing
 description: Why stateful integration testing deserves its own paradigm, what an ideal API looks like, and how Scala Test State puts it into practice.
 ---
@@ -36,14 +38,14 @@ In integration tests there's often a delay between an action completing and the 
 for example, DOM updates take time, new resources might need to be fetched,
 or state might have to trickle through to other microservices.
 
+When a unit test fails you can easily re-run it and add debugging.
+When an integration test fails, especially on a nightly QA run or in CI,
+you often can't step through it, and the environment may have already moved on or been torn down,
+making it hard to debug failures.
+
 Integration tests effectively automate what human testers do.
 Human testers typically have tens of tests, with tens or even hundreds of steps in each.
 As such, writing automated integration tests is effectively like writing large test scripts.
-
-When a unit test fails you can easily re-run it and add debugging.
-When an integration test fails, especially in on a nightly QA run or in CI,
-you often can't step through it, and the environment may have already moved on or been torn down,
-making it hard to debug failures.
 
 ## An ideal solution
 
@@ -141,7 +143,7 @@ First we'll start off with some concepts.
 
 The main concept in our solution that differentiates it from other solutions, is _observation_.
 Whereas the external system is a stateful, moving target, we want to take a snapshot of its state
-at a given point in time.
+at given points in time.
 
 We'll take an observation of the external system and record everything we care about in a single value.
 This can be a product for multiple values, a sum type for a choice of values, or any combination of both.
@@ -336,7 +338,7 @@ names.assert.equalIgnoringOrder("Bob", "Jane")
 names.size.assert.decreaseBy(1)
 ```
 
-### Composition & Invariants
+### Composition & invariants
 
 Next we need a means of composing assertions together, and composing assertions with actions.
 I'm going to introduce 2 more symbolic operators and then we'll stop at a grand total of 3,
@@ -368,15 +370,15 @@ We now have most of what we need. Let's add dynamic assertions and actions to ou
 case class OS(obs: O, state: S)
 case class ROS(ref: R, obs: O, state: S)
 
-def choosePoint        (n: Name)(f: OS => Points)       : Points
-def chooseAround       (n: Name)(f: OS => Arounds)      : Arounds
-def chooseAction       (n: Name)(f: ROS => Actions)     : Actions
-def choosePointAttempt (n: Name)(f: OS => E Or Points)  : Points
-def chooseAroundAttempt(n: Name)(f: OS => E Or Arounds) : Arounds
-def chooseActionAttempt(n: Name)(f: ROS => E Or Actions): Actions
+def choosePoint        (n: Name)(f: OS => Points)       : Point
+def chooseAround       (n: Name)(f: OS => Arounds)      : Around
+def chooseAction       (n: Name)(f: ROS => Actions)     : Action
+def choosePointAttempt (n: Name)(f: OS => E Or Points)  : Point
+def chooseAroundAttempt(n: Name)(f: OS => E Or Arounds) : Around
+def chooseActionAttempt(n: Name)(f: ROS => E Or Actions): Action
 ```
 
-Now we have enough for property testing and state machine testing.
+Now we have enough for property testing.
 
 ### Retries
 
@@ -386,6 +388,24 @@ There should be a user-specifiable retry policy.
 It should also be smart enough to only retry the bits that are needed.
 For example if an action succeeds but its post-conditions fail,
 then only the observations and post-conditions should be retried, not the action.
+
+### State machines
+
+Seeing as we mentioned it earlier, we'll just briefly cover state machine testing.
+We don't need much more than we already have.
+All we need is a super-action supporting a dynamic number of dynamic sub-actions.
+
+```scala
+def loop(n: Name)(l: ROS => LoopResult): Action
+```
+
+where `LoopResult` can be:
+
+- actions (including doing nothing)
+- exit the loop (`break`)
+- sleep for a specified duration
+- any of the above plus a state update
+- failure
 
 And that's about it.
 We've now dreamed up and explored what an ideal test framework for integration testing would look like,
@@ -402,9 +422,10 @@ but nothing (that I'm aware of) brings together all the features we sketched:
 first-class observations, invariants, retries, rich reports, a composable (optionally-FP) DSL,
 and the ability to write test scripts like a human tester would write.
 
-I've created such a library for Scala called [Scala Test State](https://github.com/japgolly/test-state).
+I've created such a library called [Scala Test State](https://github.com/japgolly/test-state).
 It's available for Scala and Scala.js,
 and has extension modules for [ZIO](https://zio.dev/) and [Cats Effect](https://typelevel.org/cats-effect/).
+It includes all the features we've discussed, plus more.
 
 In one case at $WORK, I used it to rewrite a Selenium-based test suite, cutting runtime from 24 hours down to 20 minutes.
 It's quietly been around for years at this point, and is battle-tested by real-world usage.
@@ -485,7 +506,7 @@ We'll aim to create a simple test script that does the following:
 1. Assert the test user doesn't exist anymore
 
 Firstly, I don't want to write the assertions 3 times so let's track our expected state and use an invariant.
-For our observation we'll make a GET call to query the user in the database.
+For our observation we'll make a GET request to query the user in the database.
 Finally, our invariant will assert that our observed user name matches our expected one.
 
 ```scala
@@ -551,7 +572,8 @@ def deleteUser = dsl.action("Delete user").attempt { ros =>
 }.updateState(_.copy(userName = None))
 ```
 
-We're using `.attempt` so that we can return an `Option[Err]` (which in our case is an `Option[String]`),
+We're using `.attempt` so that we can return an `Option[Err]` (which in our case is an `Option[String]`)
+in the case of failure,
 which is exactly what our response `body.left.toOption` gives us.
 
 Now we're ready to write our test script. It is a simple thing:
@@ -583,7 +605,10 @@ If we call `.assert()` on our `Report` we get this:
 Performed 2 actions, 3 checks in 463 ms.
 ```
 
-If we ask for more detail by calling `.assert(useFailSettingsOnPass = true)`, we get this:
+The implicit assertion settings use different formatting for success and failure.
+Rather than customise these,
+we can ask for more detail simply by calling `.assert(useFailSettingsOnPass = true)`,
+which results in this:
 
 ```txt
 ✓ Initial state.
@@ -605,3 +630,5 @@ Thank you for reading this far.
 I hope this has been as much fun to read as it was to write.
 
 Stay tuned for a follow-up post on testing webapps.
+If you can't wait, there are examples [available here](https://github.com/japgolly/test-state#examples)
+that you can read through.
