@@ -6,7 +6,7 @@ tags:
   - programming
   - scala
   - testing
-description: Why stateful integration testing deserves its own paradigm, sketching an ideal FP testing API built around observations, and introducing Scala Test State.
+description: Why stateful integration testing deserves its own paradigm, what an ideal API looks like, and how Scala Test State puts it into practice.
 ---
 
 Unit tests and property tests are great when you have access to the code and can test from the inside,
