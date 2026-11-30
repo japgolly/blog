@@ -1,6 +1,6 @@
 ---
 title: Testing Moving Targets
-pubDatetime: 2026-11-27T16:00:00+11:00
+pubDatetime: 2026-11-30T11:30:00+11:00
 tags:
   - fp
   - integration-testing
@@ -102,6 +102,7 @@ Having precisely one place to change per external system change is efficient and
 I want my tests to be robust. I don't want them to be flaky.
 That means I want things like automatic retries, for example when we're waiting for a state change to appear.
 An assertion that fails now might not fail in a second or two.
+
 I also want my observations of the external state to be resilient — sometimes that means being more specific in your
 inspection so that you fail early rather than make a false observation and have tests fail for confusing reasons.
 
@@ -191,7 +192,7 @@ If you need multiple references, simply create your own composite, example:
 case class Ref(http: HttpClient, db: SqlConnection)
 ```
 
-Having a single observation type and handing over the means to the test framework to make the observations
+Having a single observation type and handing over the means to make the observations to the test framework
 is a very different paradigm than the status quo — the status quo is to make micro-observations on demand,
 manually interleaved between actions and assertions. Our approach allows us to be DRY, separate concerns,
 have automatic retries, and support invariant testing.
@@ -203,10 +204,12 @@ or view is currently active, so each observation only inspects what's actually v
 Next we'll create a DSL:
 
 ```scala
-class Dsl[F[_], Ref, Obs, State, Err]
+class Dsl[F[_], Ref, Obs, State, Err] {
+  // our API will go in here
+}
 ```
 
-We've added a new abstract type `State` to denote internal state tracking that we mentioned in the previous section.
+We've added a new abstract type, `State`, to denote internal state tracking that we mentioned in the previous section.
 These 5 types give us everything we need.
 
 ### Reports
@@ -316,8 +319,8 @@ Assertions should have names, and like actions, their names should be functions 
 presented in the report.
 Ideally there should be a nice DSL.
 Remember we talked about a separation of concerns — here it's wise to separate
-the target of an assertion (which we'll call a _focus_) from the assertion logic itself.
-This allows both for nicely reusable code and a clear DSL:
+the subject of an assertion (which we'll call a _focus_) from the assertion logic itself.
+This allows both for nicely reusable code and a clear API:
 
 ```scala
 // Focus on a single value
@@ -342,7 +345,7 @@ names.size.assert.decreaseBy(1)
 
 Next we need a means of composing assertions together, and composing assertions with actions.
 I'm going to introduce 2 more symbolic operators and then we'll stop at a grand total of 3,
-lest it become too confusing for end-users:
+lest it become too confusing:
 
 1. `&` for composing assertions together.
    ```scala
@@ -419,7 +422,7 @@ It's a topic that brings me joy and I don't know of any other libraries quite li
 Patterns like the Page Object Model help separate the _what_ from the _how_, and tools like ScalaCheck's `Commands`
 or Hypothesis handle stateful property testing,
 but nothing (that I'm aware of) brings together all the features we sketched:
-first-class observations, invariants, retries, rich reports, a composable (optionally-FP) DSL,
+first-class observations, invariants, retries, rich reports, a composable (optionally-FP) API,
 and the ability to write test scripts like a human tester would write.
 
 I've created such a library called [Scala Test State](https://github.com/japgolly/test-state).
@@ -489,14 +492,6 @@ object Endpoints {
 ```
 
 Okay now let's get to using Test State.
-First we create an object with all the imports we want to include:
-
-```scala
-object TestState
-  extends teststate.Exports      // Core
-    with teststate.ExtCatsEffect // Cats Effect support
-```
-
 We'll aim to create a simple test script that does the following:
 
 1. Assert a test user doesn't exist yet
@@ -514,7 +509,7 @@ case class Obs(user: Option[User])
 
 case class State(userName: Option[String])
 
-val dsl = Dsl.io[Ref, Obs, State] // F = cats.effect.IO, Err = String
+val dsl = Dsl.io[Ref, Obs, State] // F[_] = cats.effect.IO, Err = String
 
 val userName = dsl.focus("User name").obsAndState(_.user.map(_.name), _.userName)
 
@@ -595,7 +590,7 @@ def test(ref: Ref): IO[Report[String]] =
 
 And voilà, we're done.
 We simply create our `Ref` outside our test and call this method.
-If we call `.assert()` on our `Report` we get this:
+If we call `.assert()` on our `Report` we see this:
 
 ```txt
 ✓ Initial state.
