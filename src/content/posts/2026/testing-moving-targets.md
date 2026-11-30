@@ -426,7 +426,7 @@ first-class observations, invariants, retries, rich reports, a composable (optio
 and the ability to write test scripts like a human tester would write.
 
 I've created such a library called [Scala Test State](https://github.com/japgolly/test-state).
-It's available for Scala and Scala.js,
+It's available for [Scala](https://scala-lang.org/) and [Scala.js](https://www.scala-js.org/),
 and has extension modules for [ZIO](https://zio.dev/) and [Cats Effect](https://typelevel.org/cats-effect/).
 It includes all the features we've discussed, plus more.
 
