@@ -5,6 +5,7 @@ import IconMenuDeep from "@/assets/icons/IconMenuDeep.svg";
 import IconArchive from "@/assets/icons/IconArchive.svg";
 import IconSunHigh from "@/assets/icons/IconSunHigh.svg";
 import IconSearch from "@/assets/icons/IconSearch.svg";
+import IconHeart from "@/assets/icons/IconHeart.svg";
 import IconMoon from "@/assets/icons/IconMoon.svg";
 import IconX from "@/assets/icons/IconX.svg";
 import LinkButton from "./LinkButton.astro";
@@ -66,25 +67,25 @@ const isActive = (path: string) => {
       </button>
       <ul
         id="menu-items"
-        class="[&>li>a]:hover:text-accent mt-4 hidden w-44 grid-cols-2 place-content-center gap-2 sm:mt-0 sm:flex sm:w-auto sm:gap-x-5 sm:gap-y-0 sm:[&>li]:h-8 [&>li>a]:block [&>li>a]:px-4 [&>li>a]:py-3 [&>li>a]:text-center [&>li>a]:font-medium sm:[&>li>a]:px-2 sm:[&>li>a]:py-1"
+        class="[&>li>a]:hover:text-accent mt-4 hidden w-44 grid-cols-3 place-content-center gap-2 sm:mt-0 sm:flex sm:w-auto sm:gap-x-5 sm:gap-y-0 sm:[&>li]:h-8 [&>li>a]:block [&>li>a]:px-4 [&>li>a]:py-3 [&>li>a]:text-center [&>li>a]:font-medium sm:[&>li>a]:px-2 sm:[&>li>a]:py-1"
       >
-        <li class="col-span-2">
+        <li class="col-span-3">
           <a href={getRelativeLocaleUrl(locale, "posts")} class:list={{ "active-nav": isActive("/posts") }}>
             {t.nav.posts}
           </a>
         </li>
-        <li class="col-span-2">
+        <li class="col-span-3">
           <a href={getRelativeLocaleUrl(locale, "tags")} class:list={{ "active-nav": isActive("/tags") }}>
             {t.nav.tags}
           </a>
         </li>
-        <li class="col-span-2">
+        <li class="col-span-3">
           <a href={getRelativeLocaleUrl(locale, "about")} class:list={{ "active-nav": isActive("/about") }}>
             {t.nav.about}
           </a>
         </li>
         {features.showArchives && (
-          <li class="col-span-2">
+          <li class="col-span-3">
             <LinkButton
               href={getRelativeLocaleUrl(locale, "archives")}
               class:list={[
@@ -118,6 +119,19 @@ const isActive = (path: string) => {
             </LinkButton>
           </li>
         )}
+        <li class="col-span-1 flex items-center justify-center">
+          <LinkButton
+            href="https://www.patreon.com/japgolly"
+            target="_blank"
+            rel="noopener noreferrer"
+            class:list={["focus-outline relative size-8"]}
+            title="Support on Patreon"
+            aria-label="Support on Patreon"
+          >
+            <IconHeart class="absolute top-1/2 left-1/2 size-6 -translate-x-1/2 -translate-y-1/2" />
+            <span class="sr-only">Support on Patreon</span>
+          </LinkButton>
+        </li>
         {features.lightAndDarkMode && (
           <li class="col-span-1 flex items-center justify-center">
             <button
