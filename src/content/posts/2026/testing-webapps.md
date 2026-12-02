@@ -475,6 +475,7 @@ Test State provides utilities for doing this.
 See [the documentation here](https://github.com/japgolly/test-state/blob/main/doc/SELENIUM.md#running-tests-in-parallel)
 and [example code here](https://github.com/japgolly/test-state/blob/main/examples/jvm/src/test/scala/teststate/example/selenium/todo_parallel/SeleniumParallelTest.scala).
 
+![Parallel Selenium tests running in the same browser](assets/selenium-parallel.gif)
 
 ## Comparisons
 
