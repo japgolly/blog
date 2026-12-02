@@ -247,7 +247,7 @@ we don't want to expose the zipper because that would facilitate dynamic lookups
 
 ### Test DSL
 
-Next you'll want to create a DSL for your tests.
+Next we'll want to create a DSL for our tests.
 This consists of _focuses_ and _actions_.
 
 First we'll create a Test State DSL and specify our types:
@@ -295,11 +295,11 @@ Next we add actions:
 object TestDsl {
   // ...
 
-  def setLoginEmail(value: String) =
-    dsl.action(s"Set login email: $value")(_.obs.loginForm.get.email.set(value))
+  def setLoginEmail(e: String) =
+    dsl.action(s"Set login email: $e")(_.obs.loginForm.get.email.set(e))
 
-  def setLoginPassword(value: String) =
-    dsl.action(s"Set login password: $value")(_.obs.loginForm.get.email.set(value))
+  def setLoginPassword(p: String) =
+    dsl.action(s"Set login password: $p")(_.obs.loginForm.get.password.set(p))
 
   def clickLoginButton =
     dsl.action("Click login button")(_.obs.loginForm.get.loginButton.dom().click())
@@ -320,7 +320,7 @@ There are two ways of improving upon this.
 
    def setLoginPassword(value: String) =
      dsl.action(s"Set login password: $value").attempt(_.obs.loginForm match {
-       case Some(f) => f.email.set(value); None
+       case Some(f) => f.password.set(value); None
        case None    => Some("Login form not visible.")
      })
 
@@ -331,16 +331,19 @@ There are two ways of improving upon this.
      })
    ```
 
+   Noisy and a bit verbose but if we wanted to, we could abstract away the common machinery,
+   add a `loginFormAction(f: LoginForm => Unit): Option[String]` to our `Obs`.
+
 1. Use pre-conditions:
 
    ```scala
-   def setLoginEmail(value: String) =
+   def setLoginEmail(e: String) =
      loginFormVisible.assert.equal(true) +>
-     dsl.action(s"Set login email: $value")(_.obs.loginForm.get.email.set(value))
+     dsl.action(s"Set login email: $e")(_.obs.loginForm.get.email.set(e))
 
-   def setLoginPassword(value: String) =
+   def setLoginPassword(p: String) =
      loginFormVisible.assert.equal(true) +>
-     dsl.action(s"Set login password: $value")(_.obs.loginForm.get.email.set(value))
+     dsl.action(s"Set login password: $p")(_.obs.loginForm.get.password.set(p))
 
    def clickLoginButton =
      loginFormVisible.assert.equal(true) +>
@@ -350,15 +353,15 @@ There are two ways of improving upon this.
 Speaking of conditions, we can also add post-conditions to our actions:
 
 ```scala
-def setLoginEmail(value: String) =
+def setLoginEmail(e: String) =
   loginFormVisible.assert.equal(true) +>
-  dsl.action(s"Set login email: $value")(_.obs.loginForm.get.email.set(value)) +>
-  loginEmailValue.assert.equal(value)
+  dsl.action(s"Set login email: $e")(_.obs.loginForm.get.email.set(e)) +>
+  loginEmailValue.assert.equal(e)
 
-def setLoginPassword(value: String) =
+def setLoginPassword(p: String) =
   loginFormVisible.assert.equal(true) +>
-  dsl.action(s"Set login password: $value")(_.obs.loginForm.get.email.set(value)) +>
-  loginPasswordValue.assert.equal(value)
+  dsl.action(s"Set login password: $p")(_.obs.loginForm.get.password.set(p)) +>
+  loginPasswordValue.assert.equal(p)
 ```
 
 ### Writing tests
@@ -433,9 +436,10 @@ I test in Node with [JSDOM](https://jsdom.org/) using
 This keeps the tests fast and lightweight and allows me to write Test State as unit tests that get run as a normal
 part of `sbt test`.
 The concepts are all the same as above — you just...
-- use a different ref
+
+- use a different ref, a DOM element
 - `DomZipperJs` instead of `FastDomZipperSelenium`
-- use different methods to interact with the DOM
+- use JS methods to interact with the DOM
 
 A full example can be found [here](https://github.com/japgolly/test-state/tree/main/examples/js).
 
@@ -463,6 +467,32 @@ try {
     }
 
     report.assert()
+} finally
+  driver.quit()
+```
+
+Or if you wanted to capture screenshots after _every_ action, you could install test callbacks:
+
+```scala
+val driver = newChrome()
+try {
+  driver.get("https://yourtesturl.com")
+
+  // Create a callback that will run after each action completes
+  val takeScreenshotAfterEachAction =
+    dsl.callbacks.aroundActions.after { (_, name, _) =>
+      val file = driver.getScreenshotAs(OutputType.FILE)
+      println(s"Action $name completed. Screenshot: ${file.getAbsolutePath}")
+    }
+
+  Plan.action(test)
+    .withoutState
+    .withObserver(observer)
+    .withRef(driver)
+    .withRetryPolicy(Retry.Policy.fixedIntervalWithTimeout(100 millis, 10 seconds))
+    .withCallbacks(takeScreenshotAfterEachAction) // install it here
+    .run()
+    .assert()
 } finally
   driver.quit()
 ```
@@ -548,7 +578,7 @@ Test State takes a different architectural approach, which gives you things none
    Selenium, Playwright, and Cypress are all designed for fixed, deterministic scripts.
    Test State lets you branch dynamically based on what's currently observed,
    and run randomised property tests or state-machine loops —
-   all reusing the exact same actions, observations, and invariants.
+   all reusing the same actions, observations, and invariants.
 
 1. **"Around" assertions.**
    Test State can express relative "around" assertions
@@ -561,24 +591,24 @@ Test State takes a different architectural approach, which gives you things none
 
 ### Quick Summary
 
-| Aspect                                 | Raw Selenium                            | Cypress                    | Playwright                     | Test State                                                 |
-| :------------------------------------- | :-------------------------------------- | :------------------------- | :----------------------------- | :--------------------------------------------------------- |
-| **Primary layer**                      | Browser driver                          | Browser runner             | Browser driver + runner        | FP test paradigm on top of any driver                      |
-| **Auto-wait / retries**                | 🚫 Manual                               | ✅ Built-in                | ✅ Built-in                     | ✅ Configurable policy (retries only what failed)           |
-| **Assertion consistency**              | 🚫 Sequential                           | 🚫 Sequential              | 🚫 Sequential                   | ✅ Atomic (all checks must pass on the same snapshot)       |
-| **DOM read speed**                     | 🚫 Slow (chatty WebDriver)              | ✅ Fast (in-browser)       | ✅ Fast (CDP/WS)                | ✅ Fast (`FastDomZipperSelenium`, or JSDOM)                 |
-| **Debugging tools**                    | 🚫 DIY screenshots                      | ✅ Time-travel UI          | ✅ Trace Viewer / video         | ✅ Hierarchical reports + scoped DOM excerpts + screenshots |
-| **First-class invariants**             | 🚫 No                                   | 🚫 No                      | 🚫 No                           | ✅ Yes (automatic at every step)                            |
-| **Relative ("around") assertions**     | 🚫 Manual                               | 🚫 Manual                  | 🚫 Manual                       | ✅ Built-in                                                 |
-| **State-machine / property tests**     | 🚫 DIY                                  | 🚫 DIY                     | 🚫 DIY                          | ✅ Built-in                                                 |
-| **Combine UI + DB + API in one model** | 🚫 DIY                                  | 🚫 Awkward (`cy.task`)     | 🚫 DIY                          | ✅ Native (`Ref` + `Obs`)                                   |
-| **Language**                           | Java / Python / C# / Ruby / JS / Kotlin | JS                         | JS / Python / Java / .NET      | Scala / Scala.js                                            |
+| Aspect                                 | Raw Selenium                            | Cypress                | Playwright                | Test State                                                  |
+| :------------------------------------- | :-------------------------------------- | :--------------------- | :------------------------ | :---------------------------------------------------------- |
+| **Primary layer**                      | Browser driver                          | Browser runner         | Browser driver + runner   | FP test paradigm on top of any driver                       |
+| **Auto-wait / retries**                | 🚫 Manual                               | ✅ Built-in            | ✅ Built-in               | ✅ Configurable policy (retries only what failed)           |
+| **Assertion consistency**              | 🚫 Sequential                           | 🚫 Sequential          | 🚫 Sequential             | ✅ Atomic (all checks must pass on the same snapshot)       |
+| **DOM read speed**                     | 🚫 Slow (chatty WebDriver)              | ✅ Fast (in-browser)   | ✅ Fast (CDP/WS)          | ✅ Fast (`FastDomZipperSelenium`, or JSDOM)                 |
+| **Debugging tools**                    | 🚫 DIY screenshots                      | ✅ Time-travel UI      | ✅ Trace Viewer / video   | ✅ Hierarchical reports + scoped DOM excerpts + screenshots |
+| **First-class invariants**             | 🚫 No                                   | 🚫 No                  | 🚫 No                     | ✅ Yes                                                      |
+| **Relative ("around") assertions**     | 🚫 Manual                               | 🚫 Manual              | 🚫 Manual                 | ✅ Built-in                                                 |
+| **State-machine / property tests**     | 🚫 DIY                                  | 🚫 DIY                 | 🚫 DIY                    | ✅ Built-in                                                 |
+| **Combine UI + DB + API in one model** | 🚫 DIY                                  | 🚫 Awkward (`cy.task`) | 🚫 DIY                    | ✅ Native (`Ref` + `Obs`)                                   |
+| **Language**                           | Java / Python / C# / Ruby / JS / Kotlin | JS                     | JS / Python / Java / .NET | Scala / Scala.js                                            |
 
 ### Conclusions
 
 - If you're outside the Scala ecosystem or your E2E tests are short, Playwright is hard to beat.
 - If you're in Scala / Scala.js, or you're maintaining large, deeply stateful integration suites where invariants,
-  model-based state tracking, and readable hierarchical failure reports pay huge dividends,
+  model-based state tracking, or readable hierarchical failure reports pay huge dividends,
   Test State solves a whole class of problems that browser runners alone don't address.
 
 _(And in fact, there's nothing stopping someone from writing a Playwright backend for Test State too — you'd get the best of both worlds!)_
