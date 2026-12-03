@@ -244,6 +244,7 @@ object Obs {
 }
 ```
 
+`$.dom()` returns the underlying Selenium `WebElement` lazily.
 `clearAndSendKeys` is an extension method on `WebElement` provided by Test State
 that calls `.clear()` and then `.sendKeys(text)`.
 
@@ -624,7 +625,7 @@ Test State takes a different architectural approach, which gives you things none
 | **Relative ("around") assertions**     | 🚫 Manual                               | 🚫 Manual               | 🚫 Manual                 | ✅ Built-in                                                 |
 | **State-machine / property tests**     | 🚫 DIY                                  | 🚫 DIY                  | 🚫 DIY                    | ✅ Built-in                                                 |
 | **Combine UI + DB + API in one model** | 🚫 DIY                                  | 🚫 Awkward (`cy.task`)  | 🚫 DIY                    | ✅ Native (`Ref` + `Obs`)                                   |
-| **Parallelisable**                     | ✅ Yes (DIY)                            | 🚫 No (single-threaded) | 🚫 No (single-threaded)   | ✅ Yes (also includes util for Selenium)                    |
+| **Share browser across threads**       | ✅ Yes                                  | 🚫 No (single-threaded) | 🚫 No (single-threaded)   | ✅ Yes (also includes util for Selenium)                    |
 | **Language**                           | Java / Python / C# / Ruby / JS / Kotlin | JS                      | JS / Python / Java / .NET | Scala / Scala.js                                            |
 
 ### Conclusions
@@ -646,7 +647,7 @@ our `Obs` structure, focuses, invariants, test scripts, reports, etc., don't cha
 We just:
 
 - swap the exports
-- use Playwright's `Page` as your ref
+- use Playwright's `Page` as our ref
 - switch to `DomZipperPlaywright`
 - use `.dom` instead of `.dom()` — this is because `FastDomZipperSelenium` uses a thunk as its DOM type
 - work with Playwright's `Locator`s when you interact with the page
@@ -679,6 +680,7 @@ object Obs {
     val enabled            = $.enabled
   }
   // ...
+}
 ```
 
 ```scala
@@ -689,7 +691,7 @@ def clickLoginButton =
 
 A [full example is here](https://github.com/japgolly/test-state/tree/main/examples/jvm/src/test/scala/teststate/example/playwright).
 
-Interestingly, for the short examples on Github, Selenium is faster in terms of wall time.
+Interestingly, for the short examples on GitHub, Selenium is faster in terms of wall time.
 Selenium starts up faster but the test takes longer, whereas Playwright starts up slower but the test is faster.
 
 ```txt file=selenium.report.txt
@@ -724,7 +726,7 @@ Performed 10 actions, 97 checks in 1.0 sec.
 
 ### A caveat
 
-One caveat I discovered with Playwright: **it's strictly single-threaded** 😱 —
+One caveat I discovered with Playwright on the JVM: **it's strictly single-threaded** 😱 —
 a `Playwright` instance (along with any `Browser`, `BrowserContext`, or `Page` created from it)
 can only be used from the thread that created it, and cannot be shared across threads. In practice this means:
 
