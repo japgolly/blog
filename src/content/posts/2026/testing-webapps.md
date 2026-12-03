@@ -244,6 +244,9 @@ object Obs {
 }
 ```
 
+`clearAndSendKeys` is an extension method on `WebElement` provided by Test State
+that calls `.clear()` and then `.sendKeys(text)`.
+
 Notice that we store `value` and `enabled` as fields.
 This is because we want to take an immutable snapshot of the page's state —
 we don't want to expose the zipper because that would facilitate dynamic lookups.
@@ -259,7 +262,7 @@ First we'll create a Test State DSL and specify our types:
 import org.openqa.selenium.WebDriver
 
 object TestDsl {
-  val dsl = Dsl[WebDriver, Obs, Unit] // F[_] = Id, State = Unit, Error = String
+  val dsl = Dsl[WebDriver, Obs, Unit] // F[_] = Id, Error = String
 }
 ```
 
@@ -392,6 +395,17 @@ val test = (
 Easy. It's all just using our test DSL and composition.
 I like that it's something a human tester could read and comprehend.
 
+### Invariants
+
+Let's add an invariant that the login form and account info should never both be shown at the same time.
+Here we'll call `.run` on our focuses to fetch the current value.
+
+```scala
+val invariant =
+  dsl.test("Login form and account info are mutually exclusive.")(os =>
+   !(loginFormVisible.run(os) && accountInfoVisible.run(os)))
+```
+
 ### Running tests
 
 First we need an observer. It takes a `Ref` (which in our case is a Selenium `WebDriver`) and returns an `Obs`.
@@ -416,7 +430,7 @@ assertion failure if the test failed.
 val driver = newChrome()
 try {
   driver.get("https://yourtesturl.com")
-  Plan.action(test)
+  Plan(test, invariant)
     .withoutState
     .withObserver(observer)
     .withRef(driver)
@@ -433,7 +447,7 @@ try {
 > A quick tangent — feel free to skip this section if you don't use [Scala.js](https://www.scala-js.org/).
 
 When I'm working on Scala.js projects, rather than spin up a real browser,
-I test in Node with [JSDOM](https://jsdom.org/) using
+I tend to test in Node with [JSDOM](https://jsdom.org/) using
 [scala-js-env-jsdom-nodejs](https://github.com/scala-js/scala-js-env-jsdom-nodejs).
 
 This keeps the tests fast and lightweight and allows me to write Test State as unit tests that get run as a normal
@@ -456,7 +470,7 @@ val driver = newChrome()
 try {
   driver.get("https://yourtesturl.com")
 
-  val report = Plan.action(test)
+  val report = Plan(test, invariant)
     .withoutState
     .withObserver(observer)
     .withRef(driver)
@@ -488,7 +502,7 @@ try {
       println(s"Action $name completed. Screenshot: ${file.getAbsolutePath}")
     }
 
-  Plan.action(test)
+  Plan(test, invariant)
     .withoutState
     .withObserver(observer)
     .withRef(driver)
@@ -619,8 +633,93 @@ Test State takes a different architectural approach, which gives you things none
   model-based state tracking, or readable hierarchical failure reports pay huge dividends,
   Test State solves a whole class of problems that browser runners alone don't address.
 
-## Test State and Playwright
+## Playwright Update
 
 **Update:** After writing this article, I've added Playwright support to Test State.
 Now one can have the best of both worlds!
-An [example is here](https://github.com/japgolly/test-state/tree/main/examples/jvm/src/test/scala/teststate/example/playwright).
+Playwright's fast browser engine, multi-browser support, and Trace Viewer,
+paired with Test State's DOM zippers, atomic snapshots, invariants, retries, and structured reports.
+
+Because Test State sits above the driver, almost everything stays identical —
+our `Obs` structure, focuses, invariants, test scripts, reports, etc., don't change at all.
+We just:
+
+- swap the exports
+- use Playwright's `Page` as your ref
+- switch to `DomZipperPlaywright`
+- use `.dom` instead of `.dom()` — this is because `FastDomZipperSelenium` uses a thunk as its DOM type
+- work with Playwright's `Locator`s when you interact with the page
+
+```scala
+object TestState
+  extends teststate.Exports
+    with teststate.selenium.Exports             // [!code --]
+    with teststate.domzipper.selenium.Exports   // [!code --]
+    with teststate.domzipper.playwright.Exports // [!code ++]
+
+val dsl = Dsl[WebDriver, Obs, Unit]             // [!code --]
+val dsl = Dsl[Page, Obs, Unit]                  // [!code ++]
+
+val observer = dsl.observer { driver =>         // [!code --]
+  val $ = FastDomZipperSelenium.html(driver)    // [!code --]
+val observer = dsl.observer { page =>           // [!code ++]
+  val $ = DomZipperPlaywright.html(page)        // [!code ++]
+  $.ensureConsistency(new Obs(_))
+}
+```
+
+```scala
+object Obs {
+  class TextField($: FastDomZipperSelenium) {                // [!code --]
+    def set(value: String) = $.dom().clearAndSendKeys(value) // [!code --]
+  class TextField($: DomZipperPlaywright) {                  // [!code ++]
+    def set(value: String) = $.dom.fill(value)               // [!code ++]
+    val value              = $.value
+    val enabled            = $.enabled
+  }
+  // ...
+```
+
+```scala
+def clickLoginButton =
+  dsl.action("Click login button")(_.obs.loginForm.get.loginButton.dom().click()) // [!code --]
+  dsl.action("Click login button")(_.obs.loginForm.get.loginButton.dom.click())   // [!code ++]
+```
+
+A [full example is here](https://github.com/japgolly/test-state/tree/main/examples/jvm/src/test/scala/teststate/example/playwright).
+
+Interestingly, for the short examples on Github, Selenium is faster in terms of wall time.
+Selenium starts up faster but the test takes longer, whereas Playwright starts up slower but the test is faster.
+
+```txt file=selenium.report.txt
+✓ Initial state.
+✓ Add item: 'hello'
+✓ Add item: 'hello2'
+✓ Add item: ' blah 3 '
+✓ Complete item: hello2
+✓ Toggle ShowCompleted
+✓ Toggle ShowCompleted
+✓ Complete item: blah 3
+✓ All pass.
+// [!code highlight:2]
+Performed 10 actions, 97 checks (with 3 retries) in 2.5 sec.
++ teststate.example.selenium.todo.SeleniumTodoTest 4845ms
+```
+
+```txt file=playwright.report.txt
+✓ Initial state.
+✓ Add item: 'hello'
+✓ Add item: 'hello2'
+✓ Add item: ' blah 3 '
+✓ Complete item: hello2
+✓ Toggle ShowCompleted
+✓ Toggle ShowCompleted
+✓ Complete item: blah 3
+✓ All pass.
+// [!code highlight:2]
+Performed 10 actions, 97 checks in 1.0 sec.
++ teststate.example.playwright.PlaywrightTodoTest 5777ms
+```
+
+Okay I hope you've enjoyed reading this.
+Happy webapp testing!
