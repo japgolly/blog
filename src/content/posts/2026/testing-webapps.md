@@ -596,7 +596,7 @@ Test State takes a different architectural approach, which gives you things none
 | **Primary layer**                      | Browser driver                          | Browser runner         | Browser driver + runner   | FP test paradigm on top of any driver                       |
 | **Auto-wait / retries**                | 🚫 Manual                               | ✅ Built-in            | ✅ Built-in               | ✅ Configurable policy (retries only what failed)           |
 | **Assertion consistency**              | 🚫 Sequential                           | 🚫 Sequential          | 🚫 Sequential             | ✅ Atomic (all checks must pass on the same snapshot)       |
-| **DOM read speed**                     | 🚫 Slow (chatty WebDriver)              | ✅ Fast (in-browser)   | ✅ Fast (CDP/WS)          | ✅ Fast (`FastDomZipperSelenium`, or JSDOM)                 |
+| **DOM read speed**                     | 🚫 Slow (chatty WebDriver)              | ✅ Fast (in-browser)   | ✅ Fast (CDP/WS)          | ✅ Fast                                                     |
 | **Debugging tools**                    | 🚫 DIY screenshots                      | ✅ Time-travel UI      | ✅ Trace Viewer / video   | ✅ Hierarchical reports + scoped DOM excerpts + screenshots |
 | **First-class invariants**             | 🚫 No                                   | 🚫 No                  | 🚫 No                     | ✅ Yes                                                      |
 | **Relative ("around") assertions**     | 🚫 Manual                               | 🚫 Manual              | 🚫 Manual                 | ✅ Built-in                                                 |
@@ -611,6 +611,8 @@ Test State takes a different architectural approach, which gives you things none
   model-based state tracking, or readable hierarchical failure reports pay huge dividends,
   Test State solves a whole class of problems that browser runners alone don't address.
 
-_(And in fact, there's nothing stopping someone from writing a Playwright backend for Test State too — you'd get the best of both worlds!)_
+## Test State and Playwright
 
----
+**Update:** After writing this article, I've added Playwright support to Test State.
+Now one can have the best of both worlds!
+An [example is here](https://github.com/japgolly/test-state/tree/main/examples/jvm/src/test/scala/teststate/example/playwright).
