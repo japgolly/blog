@@ -8,7 +8,7 @@ tags:
   - scala
   - test-state
   - testing
-description: TODO
+description: A practical guide to webapp testing with Scala Test State and DOM zippers, and how it compares to Selenium, Playwright, and Cypress.
 ---
 
 In [the previous article](/blog/posts/2026/testing-moving-targets/) we discussed
@@ -17,7 +17,7 @@ and how [Scala Test State](https://github.com/japgolly/test-state) puts it into 
 If you haven't read it I suggest you do so first, as this post builds upon it.
 
 In this article we'll look at testing webapps specifically,
-and discuss the advantages over using [Test State](https://github.com/japgolly/test-state) over raw
+and discuss the advantages of using [Test State](https://github.com/japgolly/test-state) over raw
 [Selenium](https://www.selenium.dev/), [Playwright](https://playwright.dev/), and [Cypress](https://www.cypress.io/).
 
 ## Testing Webapps with Test State
@@ -65,7 +65,7 @@ class VectorZipper[A](vec: Vector[A], idx: Int) {
 Test State contains the concept of a DOM zipper:
 an immutable data type that focuses on a specific element of a webpage.
 
-Rather than write code like this Selenium code:
+Rather than writing raw Selenium code like this:
 
 ```scala
 val driver: WebDriver
@@ -166,7 +166,10 @@ There are two DOM zippers available for Selenium.
 1. `DomZipperSelenium` - Uses Selenium.
 1. `FastDomZipperSelenium` - This uses `DomZippersFastAndSlow` which fuses two DOM zippers together and uses the fast
    zipper for inspection, and the slow zipper for interaction. `FastDomZipperSelenium` uses Selenium on the slow path
-   and [Jsoup](https://jsoup.org/) on the fast path, resulting in speedups of 5-50x. The zipper API is the same.
+   and [Jsoup](https://jsoup.org/) on the fast path, meaning that inspection occurs in-memory rather than the
+   Selenium `WebDriver` making HTTP calls.
+   This results in speedups of 5-50x.
+   The zipper API is the same.
 
 We'll start with our obs.
 (I like to use `$` as the zipper name because it's reminiscent of jQuery and I guess I'm a bit old like that.)
@@ -226,7 +229,7 @@ For example, we could create a `TextField` and use it in `LoginForm`:
 ```scala
 object Obs {
   class TextField($: FastDomZipperSelenium) {
-    def set(value: String) = $.dom().sendKeys(value)
+    def set(value: String) = $.dom().clearAndSendKeys(value)
     val value              = $.value
     val enabled            = $.enabled
   }
@@ -331,8 +334,8 @@ There are two ways of improving upon this.
      })
    ```
 
-   Noisy and a bit verbose but if we wanted to, we could abstract away the common machinery,
-   add a `loginFormAction(f: LoginForm => Unit): Option[String]` to our `Obs`.
+   Noisy and a bit verbose but if we wanted to, we could abstract away the common machinery by
+   adding a `loginFormAction(f: LoginForm => Unit): Option[String]` to our `Obs`.
 
 1. Use pre-conditions:
 
@@ -437,8 +440,8 @@ This keeps the tests fast and lightweight and allows me to write Test State as u
 part of `sbt test`.
 The concepts are all the same as above — you just...
 
-- use a different ref, a DOM element
-- `DomZipperJs` instead of `FastDomZipperSelenium`
+- use a different ref: a DOM element
+- use `DomZipperJs` instead of `FastDomZipperSelenium`
 - use JS methods to interact with the DOM
 
 A full example can be found [here](https://github.com/japgolly/test-state/tree/main/examples/js).
@@ -460,13 +463,13 @@ try {
     .withRetryPolicy(Retry.Policy.fixedIntervalWithTimeout(100 millis, 10 seconds))
     .run()
 
-    // Take a screenshot on failure
-    if (report.failed) {
-      val file = driver.getScreenshotAs(OutputType.FILE)
-      System.err.println("Screenshot saved to: " + file.getAbsolutePath)
-    }
+  // Take a screenshot on failure
+  if (report.failed) {
+    val file = driver.getScreenshotAs(OutputType.FILE)
+    System.err.println("Screenshot saved to: " + file.getAbsolutePath)
+  }
 
-    report.assert()
+  report.assert()
 } finally
   driver.quit()
 ```
@@ -505,6 +508,11 @@ Test State provides utilities for doing this.
 See [the documentation here](https://github.com/japgolly/test-state/blob/main/doc/SELENIUM.md#running-tests-in-parallel)
 and [example code here](https://github.com/japgolly/test-state/blob/main/examples/jvm/src/test/scala/teststate/example/selenium/todo_parallel/SeleniumParallelTest.scala).
 
+The `MultiBrowser` and `Tab` utilities allocate a dedicated tab per test and coordinate switching tabs automatically
+around each observation and action.
+Because `FastDomZipperSelenium` runs assertions in-memory and retries happen asynchronously across tabs,
+tests interleave smoothly and finish dramatically faster.
+
 ![Parallel Selenium tests running in the same browser](assets/selenium-parallel.gif)
 
 ## Comparisons
@@ -524,16 +532,16 @@ Playwright and Cypress are significant upgrades to raw Selenium.
 
 - Speed & modern protocols:
   - Playwright talks directly to browsers over WebSockets/CDP (CDP = Chrome DevTools Protocol).
-    It uses custom builds of Firefox and WebKit to enable CDP support in those browsers.
+    It uses custom builds of Firefox and WebKit to enable similar WebSocket debugging protocols in those browsers.
   - Cypress runs inside the browser loop (in an iframe)
-    so it's fast as their isn't a lot of resources spent shuttling data and commands back and forth between the test
+    so it's fast as there aren't a lot of resources spent shuttling data and commands back and forth between the test
     runner and the browser.
 
 - Debugging:
   - Playwright comes with Trace Viewer, which is a GUI tool that lets you explore recorded Playwright traces of your
-    tests, meaning you can go back and forward though each action of your test and visually see what was happening
+    tests, meaning you can go back and forward through each action of your test and visually see what was happening
     during each action.
-  - Cypress has a time-travel debugger which seems to be a GUI that lets you interactively walk through tests
+  - Cypress has a time-travel debugger which seems to be a GUI that lets you interactively walk through tests.
 
 ### Where Test State is fundamentally different
 
@@ -584,7 +592,7 @@ Test State takes a different architectural approach, which gives you things none
    Test State can express relative "around" assertions
    (eg. `userCount.assert.increaseBy(1)`, `balance.assert.noChange`).
 
-1. **Structured, multi-failure reports instead of fail-fast scripts**
+1. **Structured, multi-failure reports instead of fail-fast scripts.**
    Selenium, Playwright, and Cypress all centre around stack traces and flat test output.
    Test State models tests as hierarchical trees of groups, actions, pre/post-conditions, and invariants,
    allowing for a rich report that users can use to trace through the entire test.
