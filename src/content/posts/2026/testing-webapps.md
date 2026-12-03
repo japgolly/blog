@@ -118,6 +118,12 @@ You might want to make your test more robust by checking the button text rather 
 Such code would look like this:
 
 ```scala
+val loginButton = loginForm("button", _.innerText == "Login")
+```
+
+For demonstrative purposes, you could also accomplish the same using the DomCollection API, as follows:
+
+```scala
 val loginButton =
   loginForm.collect1n("button")     // Returns a DomCollection of 1 or more buttons
     .filter(_.innerText == "Login") // Filter by button text
@@ -172,7 +178,7 @@ There are two DOM zippers available for Selenium.
    The zipper API is the same.
 
 We'll start with our obs.
-(I like to use `$` as the zipper name because it's reminiscent of jQuery and I guess I'm a bit old like that.)
+<br>_(I like to use `$` as the zipper name because it's reminiscent of jQuery and I guess I'm a bit old like that.)_
 
 ```scala
 class Obs($: FastDomZipperSelenium) {
@@ -308,7 +314,7 @@ object TestDsl {
   def setLoginPassword(p: String) =
     dsl.action(s"Set login password: $p")(_.obs.loginForm.get.password.set(p))
 
-  def clickLoginButton =
+  val clickLoginButton =
     dsl.action("Click login button")(_.obs.loginForm.get.loginButton.dom().click())
 }
 ```
@@ -331,7 +337,7 @@ There are two ways of improving upon this.
        case None    => Some("Login form not visible.")
      })
 
-   def clickLoginButton =
+   val clickLoginButton =
      dsl.action("Click login button").attempt(_.obs.loginForm match {
        case Some(f) => f.loginButton.dom().click(); None
        case None    => Some("Login form not visible.")
@@ -352,7 +358,7 @@ There are two ways of improving upon this.
      loginFormVisible.assert.equal(true) +>
      dsl.action(s"Set login password: $p")(_.obs.loginForm.get.password.set(p))
 
-   def clickLoginButton =
+   val clickLoginButton =
      loginFormVisible.assert.equal(true) +>
      dsl.action("Click login button")(_.obs.loginForm.get.loginButton.dom().click())
    ```
@@ -479,6 +485,7 @@ try {
     .run()
 
   // Take a screenshot on failure
+  // [!code highlight:4]
   if (report.failed) {
     val file = driver.getScreenshotAs(OutputType.FILE)
     System.err.println("Screenshot saved to: " + file.getAbsolutePath)
@@ -497,6 +504,7 @@ try {
   driver.get("https://yourtesturl.com")
 
   // Create a callback that will run after each action completes
+  // [!code highlight:5]
   val takeScreenshotAfterEachAction =
     dsl.callbacks.aroundActions.after { (_, name, _) =>
       val file = driver.getScreenshotAs(OutputType.FILE)
@@ -508,7 +516,7 @@ try {
     .withObserver(observer)
     .withRef(driver)
     .withRetryPolicy(Retry.Policy.fixedIntervalWithTimeout(100 millis, 10 seconds))
-    .withCallbacks(takeScreenshotAfterEachAction) // install it here
+    .withCallbacks(takeScreenshotAfterEachAction) // [!code highlight]
     .run()
     .assert()
 } finally
@@ -542,7 +550,7 @@ As such, it could theoretically work in conjunction with any of them.
 Playwright and Cypress are significant upgrades to raw Selenium.
 
 - Auto-waiting & retries: Both automatically wait for elements to appear, become actionable, and satisfy assertions
-  (eg. `expect(locator).toBeVisible()`), eliminating most of the manual `Thread.sleep` / `WebDriverWait` pain of raw
+  (eg. `assertThat(locator).isVisible()`), eliminating most of the manual `Thread.sleep` / `WebDriverWait` pain of raw
   Selenium.
 
 - Speed & modern protocols:
@@ -649,7 +657,7 @@ We just:
 - swap the exports
 - use Playwright's `Page` as our ref
 - switch to `DomZipperPlaywright`
-- use `.dom` instead of `.dom()` — this is because `FastDomZipperSelenium` uses a thunk as its DOM type
+- use `.dom` instead of `.dom()` — this is because `FastDomZipperSelenium` is lazy and uses a thunk as its DOM type
 - work with Playwright's `Locator`s when you interact with the page
 
 ```scala
@@ -684,7 +692,7 @@ object Obs {
 ```
 
 ```scala
-def clickLoginButton =
+val clickLoginButton =
   dsl.action("Click login button")(_.obs.loginForm.get.loginButton.dom().click()) // [!code --]
   dsl.action("Click login button")(_.obs.loginForm.get.loginButton.dom.click())   // [!code ++]
 ```
@@ -724,18 +732,24 @@ Performed 10 actions, 97 checks in 1.0 sec.
 + teststate.example.playwright.PlaywrightTodoTest 5777ms
 ```
 
+On a Big Serious integration test with many more actions and assertions it seems that
+Playwright will be the faster choice.
+
 ### A caveat
 
 One caveat I discovered with Playwright on the JVM: **it's strictly single-threaded** 😱 —
 a `Playwright` instance (along with any `Browser`, `BrowserContext`, or `Page` created from it)
 can only be used from the thread that created it, and cannot be shared across threads. In practice this means:
 
-- You can't share one browser across parallel test threads the way Test State's `MultiBrowser` does for Selenium
-  (each thread needs its own `Playwright` instance, or calls must be funnelled through a single dedicated thread).
+- You can't share one browser across parallel test threads the way Test State's `MultiBrowser` does for Selenium —
+  each thread needs its own `Playwright` instance, or calls must be funnelled through a single dedicated thread.
+
 - If your tests run in an async/effect runtime (`Future`, Cats Effect `IO`, ZIO, etc.), you need to make sure
   Playwright calls stay pinned to a single thread rather than hopping across a thread pool.
 
 It seems that if you want parallel Playwright testing, you need to have multiple browsers running.
+Oh well.
 
-Okay I hope you've enjoyed reading this.
-Happy webapp testing!
+And that brings us to the end.
+I hope you've enjoyed reading this.
+Happy coding and happy webapp testing!
