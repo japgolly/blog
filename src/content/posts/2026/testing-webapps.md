@@ -613,18 +613,19 @@ Test State takes a different architectural approach, which gives you things none
 
 ### Quick Summary
 
-| Aspect                                 | Raw Selenium                            | Cypress                | Playwright                | Test State                                                  |
-| :------------------------------------- | :-------------------------------------- | :--------------------- | :------------------------ | :---------------------------------------------------------- |
-| **Primary layer**                      | Browser driver                          | Browser runner         | Browser driver + runner   | FP test paradigm on top of any driver                       |
-| **Auto-wait / retries**                | 🚫 Manual                               | ✅ Built-in            | ✅ Built-in               | ✅ Configurable policy (retries only what failed)           |
-| **Assertion consistency**              | 🚫 Sequential                           | 🚫 Sequential          | 🚫 Sequential             | ✅ Atomic (all checks must pass on the same snapshot)       |
-| **DOM read speed**                     | 🚫 Slow (chatty WebDriver)              | ✅ Fast (in-browser)   | ✅ Fast (CDP/WS)          | ✅ Fast                                                     |
-| **Debugging tools**                    | 🚫 DIY screenshots                      | ✅ Time-travel UI      | ✅ Trace Viewer / video   | ✅ Hierarchical reports + scoped DOM excerpts + screenshots |
-| **First-class invariants**             | 🚫 No                                   | 🚫 No                  | 🚫 No                     | ✅ Yes                                                      |
-| **Relative ("around") assertions**     | 🚫 Manual                               | 🚫 Manual              | 🚫 Manual                 | ✅ Built-in                                                 |
-| **State-machine / property tests**     | 🚫 DIY                                  | 🚫 DIY                 | 🚫 DIY                    | ✅ Built-in                                                 |
-| **Combine UI + DB + API in one model** | 🚫 DIY                                  | 🚫 Awkward (`cy.task`) | 🚫 DIY                    | ✅ Native (`Ref` + `Obs`)                                   |
-| **Language**                           | Java / Python / C# / Ruby / JS / Kotlin | JS                     | JS / Python / Java / .NET | Scala / Scala.js                                            |
+| Aspect                                 | Raw Selenium                            | Cypress                 | Playwright                | Test State                                                  |
+| :------------------------------------- | :-------------------------------------- | :---------------------- | :------------------------ | :---------------------------------------------------------- |
+| **Primary layer**                      | Browser driver                          | Browser runner          | Browser driver + runner   | FP test paradigm on top of any driver                       |
+| **Auto-wait / retries**                | 🚫 Manual                               | ✅ Built-in             | ✅ Built-in               | ✅ Configurable policy (retries only what failed)           |
+| **Assertion consistency**              | 🚫 Sequential                           | 🚫 Sequential           | 🚫 Sequential             | ✅ Atomic (all checks must pass on the same snapshot)       |
+| **DOM read speed**                     | 🚫 Slow (chatty WebDriver)              | ✅ Fast (in-browser)    | ✅ Fast (CDP/WS)          | ✅ Fast                                                     |
+| **Debugging tools**                    | 🚫 DIY screenshots                      | ✅ Time-travel UI       | ✅ Trace Viewer / video   | ✅ Hierarchical reports + scoped DOM excerpts + screenshots |
+| **First-class invariants**             | 🚫 No                                   | 🚫 No                   | 🚫 No                     | ✅ Yes                                                      |
+| **Relative ("around") assertions**     | 🚫 Manual                               | 🚫 Manual               | 🚫 Manual                 | ✅ Built-in                                                 |
+| **State-machine / property tests**     | 🚫 DIY                                  | 🚫 DIY                  | 🚫 DIY                    | ✅ Built-in                                                 |
+| **Combine UI + DB + API in one model** | 🚫 DIY                                  | 🚫 Awkward (`cy.task`)  | 🚫 DIY                    | ✅ Native (`Ref` + `Obs`)                                   |
+| **Parallelisable**                     | ✅ Yes (DIY)                            | 🚫 No (single-threaded) | 🚫 No (single-threaded)   | ✅ Yes (also includes util for Selenium)                    |
+| **Language**                           | Java / Python / C# / Ruby / JS / Kotlin | JS                      | JS / Python / Java / .NET | Scala / Scala.js                                            |
 
 ### Conclusions
 
@@ -720,6 +721,19 @@ Performed 10 actions, 97 checks (with 3 retries) in 2.5 sec.
 Performed 10 actions, 97 checks in 1.0 sec.
 + teststate.example.playwright.PlaywrightTodoTest 5777ms
 ```
+
+### A caveat
+
+One caveat I discovered with Playwright: **it's strictly single-threaded** 😱 —
+a `Playwright` instance (along with any `Browser`, `BrowserContext`, or `Page` created from it)
+can only be used from the thread that created it, and cannot be shared across threads. In practice this means:
+
+- You can't share one browser across parallel test threads the way Test State's `MultiBrowser` does for Selenium
+  (each thread needs its own `Playwright` instance, or calls must be funnelled through a single dedicated thread).
+- If your tests run in an async/effect runtime (`Future`, Cats Effect `IO`, ZIO, etc.), you need to make sure
+  Playwright calls stay pinned to a single thread rather than hopping across a thread pool.
+
+It seems that if you want parallel Playwright testing, you need to have multiple browsers running.
 
 Okay I hope you've enjoyed reading this.
 Happy webapp testing!
