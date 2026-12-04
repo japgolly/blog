@@ -684,9 +684,12 @@ We just:
 - use Playwright's `Page` as our ref
 - switch to `DomZipperPlaywright`
 - use `.dom` instead of `.dom()` — this is because `FastDomZipperSelenium` is lazy and uses a thunk as its DOM type
-- work with Playwright's `Locator`s when you interact with the page
+- work with Playwright's `Locator`s when we interact with the page
 
 ```scala
+import org.openqa.selenium.WebDriver            // [!code --]
+import com.microsoft.playwright.Page            // [!code ++]
+
 object TestState
   extends teststate.Exports
     with teststate.selenium.Exports             // [!code --]
@@ -730,6 +733,8 @@ A [full example is here](https://github.com/japgolly/test-state/tree/main/exampl
 
 ### Performance
 
+Let's compare Selenium and Playwright for performance.
+
 Interestingly, for the short examples on GitHub, Selenium is faster in terms of wall time.
 Selenium starts up faster but the test takes longer, whereas Playwright starts up slower but the test is faster.
 
@@ -763,8 +768,31 @@ Performed 10 actions, 97 checks in 1.0 sec.
 + teststate.example.playwright.PlaywrightTodoTest 5777ms
 ```
 
-On a Big Serious integration test with many more actions and assertions it seems that
-Playwright will be the faster choice.
+What about on a larger test? I benchmarked a test with 100 steps of 5 actions per step, and these were the results:
+
+```txt file=selenium.report.txt
+✓ Initial state.
+✓ 100 steps
+✓ All pass.
+// [!code highlight:2]
+Performed 500 actions, 3812 checks (with 3 retries) in 187.2 sec.
+Selenium benchmark completed in 202.2 sec.
+```
+
+```txt file=playwright.report.txt
+✓ Initial state.
+✓ 100 steps
+✓ All pass.
+// [!code highlight:2]
+Performed 500 actions, 3812 checks in 44.4 sec.
+Playwright benchmark completed in 49.9 sec.
+```
+
+That's about 400 ms/action with Selenium + Jsoup, and about 100 ms/action with Playwright.
+Playwright is 4x faster!
+
+Because Selenium + Jsoup is 5-50x faster than just Selenium, that means that Playwright is 20-200x faster.
+Talk about a speed-up!
 
 ### A caveat
 
