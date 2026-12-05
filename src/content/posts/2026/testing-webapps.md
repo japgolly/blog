@@ -20,9 +20,9 @@ In this article we'll look at testing webapps specifically,
 and discuss the advantages of using [Test State](https://github.com/japgolly/test-state) over raw
 [Selenium](https://www.selenium.dev/), [Playwright](https://playwright.dev/), and [Cypress](https://www.cypress.io/).
 
-## Testing Webapps with Test State
+## Zippers
 
-### Zippers
+### What is a zipper?
 
 A zipper is an immutable data structure that focuses on a single value amongst a range of values.
 It provides you methods to move around and change the focus.
@@ -65,7 +65,7 @@ class VectorZipper[A](vec: Vector[A], idx: Int) {
 Test State contains the concept of a DOM zipper:
 an immutable data type that focuses on a specific element of a webpage.
 
-Rather than writing raw Selenium code like this:
+Rather than writing code like this raw Selenium:
 
 ```scala
 val driver: WebDriver
@@ -133,55 +133,177 @@ val loginButton =
 Documentation on the DOM zipper API can be found
 [here](https://github.com/japgolly/test-state/blob/main/doc/DOM_ZIPPERS.md).
 
-### Getting started
+### Implementations
 
-In this article, we'll use Test State with Selenium to test an external webapp.
+Test State comes with a number of DOM zipper implementations
 
-The first thing we'll do is create our own `TestState` object and mixin our choice of features.
+- a JS implementation for use from Scala.js
+- a JVM implementation using [Jsoup](https://jsoup.org) for static, in-memory HTML
+- a JVM implementation using [Playwright](https://playwright.dev/java/)
+- a JVM implementation using [Selenium](https://www.selenium.dev/)
 
-```scala
-object TestState
-  extends teststate.Exports
-    with teststate.selenium.Exports
-    with teststate.domzipper.selenium.Exports
-```
+When I'm working on Scala.js projects, rather than spin up a real browser,
+I tend to test in Node with [JSDOM](https://jsdom.org/) using
+[scala-js-env-jsdom-nodejs](https://github.com/scala-js/scala-js-env-jsdom-nodejs).
+This keeps the tests fast and lightweight and allows me to write Test State as unit tests that get run as a normal
+part of `sbt test`.
+(A full example can be found [here](https://github.com/japgolly/test-state/tree/main/examples/js).)
 
-This is also a natural place to store testing utilities so
-we'll go ahead and add a method that starts a new headless Chrome.
+When choosing a DOM zipper implementation, most of the code and concepts stay the same. The differences are:
 
-```scala
-import org.openqa.selenium.chrome.{ChromeDriver, ChromeOptions}
+- you use a different ref (eg. a JSDOM element instead of a Selenium `WebDriver`)
+- you use a different zipper (eg. `DomZipperJs` instead of `DomZipperPlaywright`)
+- the DOM type is different (eg. a JSDOM element instead of a Selenium `WebElement`)
 
-object TestState
-  extends teststate.Exports
-    with teststate.selenium.Exports
-    with teststate.domzipper.selenium.Exports {
+## Selenium or Playwright?
 
-  def newChrome() = {
-    val options = new ChromeOptions()
-    options.addArguments("--headless=new")
-    new ChromeDriver(options)
-  }
-}
-```
+This blog post is about testing a live webapp externally so our choices of DOM zipper and web driver/automation
+are either Selenium or Playwright.
 
-### Observations
+### Performance
 
-There are two DOM zippers available for Selenium.
+It's common knowledge that Selenium is kind of slow.
+As such there are two DOM zippers available for Selenium:
 
-1. `DomZipperSelenium` - Uses Selenium.
-1. `FastDomZipperSelenium` - This uses `DomZippersFastAndSlow` which fuses two DOM zippers together and uses the fast
+1. `DomZipperSelenium` - Uses straightforward Selenium. (slow)
+1. `FastDomZipperSelenium` - Uses `DomZippersFastAndSlow` which fuses two DOM zippers together and uses the fast
    zipper for _inspection_, and the slow zipper for _interaction_. `FastDomZipperSelenium` uses Selenium on the slow path
    and [Jsoup](https://jsoup.org/) on the fast path, meaning that inspection occurs in-memory rather than the
    Selenium `WebDriver` making HTTP calls.
    This results in speedups of 5-50x.
    The zipper API is the same.
 
+Let's compare Selenium and Playwright for performance.
+We'll use `FastDomZipperSelenium` as our Selenium zipper.
+
+Interestingly, for the short examples on GitHub, Selenium is faster in terms of wall time.
+Selenium starts up faster but the test takes longer, whereas Playwright starts up slower but the test is faster.
+
+```txt file=selenium.report.txt
+✓ Initial state.
+✓ Add item: 'hello'
+✓ Add item: 'hello2'
+✓ Add item: ' blah 3 '
+✓ Complete item: hello2
+✓ Toggle ShowCompleted
+✓ Toggle ShowCompleted
+✓ Complete item: blah 3
+✓ All pass.
+// [!code highlight:2]
+Performed 10 actions, 97 checks (with 3 retries) in 2.5 sec.
++ teststate.example.selenium.todo.SeleniumTodoTest 4845ms
+```
+
+```txt file=playwright.report.txt
+✓ Initial state.
+✓ Add item: 'hello'
+✓ Add item: 'hello2'
+✓ Add item: ' blah 3 '
+✓ Complete item: hello2
+✓ Toggle ShowCompleted
+✓ Toggle ShowCompleted
+✓ Complete item: blah 3
+✓ All pass.
+// [!code highlight:2]
+Performed 10 actions, 97 checks in 1.0 sec.
++ teststate.example.playwright.PlaywrightTodoTest 5777ms
+```
+
+What about on a larger test? I benchmarked a test with 100 steps of 5 actions per step, and these were the results:
+
+```txt file=selenium.report.txt
+✓ Initial state.
+✓ 100 steps
+✓ All pass.
+// [!code highlight:2]
+Performed 500 actions, 3812 checks (with 3 retries) in 187.2 sec.
+Selenium benchmark completed in 202.2 sec.
+```
+
+```txt file=playwright.report.txt
+✓ Initial state.
+✓ 100 steps
+✓ All pass.
+// [!code highlight:2]
+Performed 500 actions, 3812 checks in 44.4 sec.
+Playwright benchmark completed in 49.9 sec.
+```
+
+That's about 400 ms/action with Selenium + Jsoup, and about 100 ms/action with Playwright.
+Playwright is 4x faster!
+
+Because Selenium + Jsoup is 5-50x faster than raw Selenium, that means that Playwright is 20-200x faster.
+Talk about a speed-up!
+
+### Parallelism
+
+A great way to speed up a suite of Selenium tests is to run them all in parallel in the same browser.
+
+Test State provides utilities for doing this.
+See [the documentation here](https://github.com/japgolly/test-state/blob/main/doc/SELENIUM.md#running-tests-in-parallel)
+and [example code here](https://github.com/japgolly/test-state/blob/main/examples/jvm/src/test/scala/teststate/example/selenium/todo_parallel/SeleniumParallelTest.scala).
+
+The `MultiBrowser` and `Tab` utilities allocate a dedicated tab per test and coordinate switching tabs automatically
+around each observation and action.
+Because `FastDomZipperSelenium` runs assertions in-memory and retries happen asynchronously across tabs,
+tests interleave smoothly and finish dramatically faster.
+
+![Parallel Selenium tests running in the same browser](assets/selenium-parallel.gif)
+
+Playwright isn't thread-safe and so if you want parallelism you need to supply your own mutex and lock
+so that it's only ever used from one thread at a time.
+Because Playwright implicitly waits for elements to become available, even if you add your own locking, it would end up
+running concurrently but not in parallel.
+Therefore it's recommended to use separate `Playwright` instances in parallel, rather than sharing the browser.
+This makes it a bit more resource-heavy.
+
+## Testing with Playwright
+
+Let's use Playwright for our example.
+It's faster than Selenium, plus it has better tracing/debugging tools available.
+
+> [!INFO]
+> A full Playwright example is
+> [here](https://github.com/japgolly/test-state/tree/main/examples/jvm/src/test/scala/teststate/example/playwright)
+> if you'd like to get your hands on something you can run yourself.
+
+### Getting started
+
+The first thing we'll do is create our own `TestState` object and mixin our choice of features.
+
+```scala
+object TestState
+  extends teststate.Exports
+    with teststate.domzipper.playwright.Exports
+```
+
+This is also a natural place to store testing utilities so
+we'll go ahead and add a method that starts a new headless Chrome.
+
+```scala
+import com.microsoft.playwright._
+
+object TestState
+  extends teststate.Exports
+    with teststate.domzipper.playwright.Exports {
+
+  def newChrome(playwright: Playwright, url: String) = {
+    val browser = playwright.chromium().launch()
+    val page = browser.newPage()
+    page.navigate(url)
+    page.setDefaultTimeout(1000)
+    page
+  }
+}
+```
+
+### Observations
+
 We'll start with our obs.
 <br>_(I like to use `$` as the zipper name because it's reminiscent of jQuery and I guess I'm a bit old like that.)_
 
 ```scala
-class Obs($: FastDomZipperSelenium) {
+class Obs($: DomZipperPlaywright) {
 
   private val loginForm = $("main .sidebar form.login")
 
@@ -197,7 +319,7 @@ Okay so this will give us enough to login but what happens after login when the 
 and other content is shown? We create a class for each section and make it optional.
 
 ```scala
-class Obs($: FastDomZipperSelenium) {
+class Obs($: DomZipperPlaywright) {
 
   // Shown when not logged in
   val loginForm: Option[Obs.LoginForm] =
@@ -209,7 +331,7 @@ class Obs($: FastDomZipperSelenium) {
 }
 
 object Obs {
-  class LoginForm($: FastDomZipperSelenium) {
+  class LoginForm($: DomZipperPlaywright) {
     val emailField    = $("input[name=email]")
     val emailValue    = emailField.value
     val passwordField = $("input[name=password]")
@@ -217,7 +339,7 @@ object Obs {
     val loginButton   = $("button", _.innerText == "Login")
   }
 
-  class AccountInfo($: FastDomZipperSelenium) {
+  class AccountInfo($: DomZipperPlaywright) {
     val username = $(".username").innerText
   }
 }
@@ -232,13 +354,13 @@ For example, we could create a `TextField` and use it in `LoginForm`:
 
 ```scala
 object Obs {
-  class TextField($: FastDomZipperSelenium) {
-    def set(value: String) = $.dom().clearAndSendKeys(value)
+  class TextField($: DomZipperPlaywright) {
+    def set(value: String) = $.dom.fill(value)
     val value              = $.value
     val enabled            = $.enabled
   }
 
-  class LoginForm($: FastDomZipperSelenium) {
+  class LoginForm($: DomZipperPlaywright) {
     val email       = new TextField($("input[name=email]"))
     val password    = new TextField($("input[name=password]"))
     val loginButton = $("button", _.innerText == "Login")
@@ -247,10 +369,8 @@ object Obs {
 }
 ```
 
-For performance reasons, `$.dom` returns a `() => WebElement` which returns the underlying Selenium element lazily.
-
-`clearAndSendKeys` is an extension method on `WebElement` provided by Test State
-that calls `.clear()` and then `.sendKeys(text)`.
+When we call `.dom` we get a Playwright `Locator` which we can call `.fill` on to
+focus the input, clear any existing text, and set its value.
 
 Also notice that we store `value` and `enabled` as fields.
 This is because we want to take an immutable snapshot of the page's state —
@@ -264,16 +384,16 @@ This consists of _focuses_ and _actions_.
 First we'll create a Test State DSL and specify our types:
 
 ```scala
-import org.openqa.selenium.WebDriver
+import com.microsoft.playwright.Page
 
 object TestDsl {
-  val dsl = Dsl[WebDriver, Obs, Unit] // F[_] = Id, Error = String
+  val dsl = Dsl[Page, Obs, Unit] // F[_] = Id, Error = String
 }
 ```
 
 > [!NOTE]
 > We're using `Id` as our effect type because it makes observations so much easier,
-> and it's the intended way of using Selenium (which is a Java library) and DOM zippers.
+> and it's the intended way of using Playwright (a Java library) and DOM zippers.
 > We already get the benefits of FP via Test State itself, plus if we really want to,
 > we can apply a transformation to something like `IO` at the end of our test construction.
 
@@ -281,7 +401,7 @@ Next we start adding focuses for all the data that we want to be able to assert 
 
 ```scala
 object TestDsl {
-  val dsl = Dsl[WebDriver, Obs, Unit]
+  val dsl = Dsl[Page, Obs, Unit]
 
   val loginFormVisible =
     dsl.focus("Login form is visible").value(_.obs.loginForm.isDefined)
@@ -313,7 +433,7 @@ object TestDsl {
     dsl.action(s"Set login password: $p")(_.obs.loginForm.get.password.set(p))
 
   val clickLoginButton =
-    dsl.action("Click login button")(_.obs.loginForm.get.loginButton.dom().click())
+    dsl.action("Click login button")(_.obs.loginForm.get.loginButton.dom.click())
 }
 ```
 
@@ -337,13 +457,27 @@ There are two ways of improving upon this.
 
    val clickLoginButton =
      dsl.action("Click login button").attempt(_.obs.loginForm match {
-       case Some(f) => f.loginButton.dom().click(); None
+       case Some(f) => f.loginButton.dom.click(); None
        case None    => Some("Login form not visible.")
      })
    ```
 
    Noisy and a bit verbose but if we wanted to, we could abstract away the common machinery by
-   adding a `loginFormAction(f: LoginForm => Unit): Option[String]` to our `Obs`.
+   adding a<br>`loginFormAction(f: LoginForm => Unit): Option[String]` to our `Obs`.
+
+   ```scala
+   def setLoginEmail(value: String) =
+     dsl.action(s"Set login email: $value").attempt(_.obs.loginFormAction(
+       _.email.set(value))
+
+   def setLoginPassword(value: String) =
+     dsl.action(s"Set login password: $value").attempt(_.obs.loginFormAction(
+       _.password.set(value))
+
+   val clickLoginButton =
+     dsl.action("Click login button").attempt(_.obs.loginFormAction(
+       _.loginButton.dom.click()
+   ```
 
 1. Use pre-conditions:
 
@@ -358,7 +492,7 @@ There are two ways of improving upon this.
 
    val clickLoginButton =
      loginFormVisible.assert.equal(true) +>
-     dsl.action("Click login button")(_.obs.loginForm.get.loginButton.dom().click())
+     dsl.action("Click login button")(_.obs.loginForm.get.loginButton.dom.click())
    ```
 
 Speaking of conditions, we can also add post-conditions to our actions:
@@ -375,7 +509,7 @@ def setLoginPassword(p: String) =
   loginPasswordValue.assert.contains(p)
 ```
 
-Another thing to notice is that we're exposing the `loginButton` zipper for our action to call `.dom().click()` on.
+Another thing to notice is that we're exposing the `loginButton` zipper for our action to call `.dom.click()` on.
 Exposing zippers is a bad practice because it facilitates inspecting live values from focuses,
 rather than inspecting `val`s that the `Obs` captures as part of its snapshot.
 There are two ways to mitigate this.
@@ -384,24 +518,25 @@ There are two ways to mitigate this.
 
    ```scala
    // In Obs:
-   val loginButton: () => WebElement =
-     $("button", _.innerText == "Login").dom
+   val loginButton = $("button", _.innerText == "Login").dom
 
    // In TestDsl:
    val clickLoginButton =
-     dsl.action("Click login button")(_.obs.loginForm.get.loginButton().click())
+     dsl.action("Click login button")(_.obs.loginForm.get.loginButton.click())
    ```
 
 2. Use `.prepare` to prepare a click function:
    ```scala
    // In Obs:
    val clickLoginButton: () => Unit =
-     $("button", _.innerText == "Login").prepare(_.dom().click())
+     $("button", _.innerText == "Login").prepare(_.dom.click())
 
    // In TestDsl:
    val clickLoginButton =
      dsl.action("Click login button")(_.obs.loginForm.get.clickLoginButton())
    ```
+
+It's up to you how safe/pedantic you want to be.
 
 ### Writing tests
 
@@ -444,8 +579,8 @@ val invariant =
 First we need an observer. It takes a `Ref` (which in our case is a Selenium `WebDriver`) and returns an `Obs`.
 
 ```scala
-val observer = dsl.observer { driver =>
-  val $ = FastDomZipperSelenium.html(driver)
+val observer = dsl.observer { page =>
+  val $ = DomZipperPlaywright.html(page)
   $.ensureConsistency(new Obs(_))
 }
 ```
@@ -460,109 +595,80 @@ Once we've got a `Report` we'll simply call `.assert()` on it to log the results
 assertion failure if the test failed.
 
 ```scala
-val driver = newChrome()
+val playwright = Playwright.create()
 try {
-  driver.get("https://test-url.com")
+  val page = newChrome(playwright, "https://test-url.com")
   Plan(test, invariant)
     .withoutState
     .withObserver(observer)
-    .withRef(driver)
+    .withRef(page)
     .withRetryPolicy(Retry.Policy.fixedIntervalWithTimeout(100 millis, 10 seconds))
     .run()
     .assert()
 } finally
-  driver.quit()
+  playwright.close()
 ```
-
-## Testing with JSDOM
-
-> [!NOTE]
-> A quick tangent — feel free to skip this section if you don't use [Scala.js](https://www.scala-js.org/).
-
-When I'm working on Scala.js projects, rather than spin up a real browser,
-I tend to test in Node with [JSDOM](https://jsdom.org/) using
-[scala-js-env-jsdom-nodejs](https://github.com/scala-js/scala-js-env-jsdom-nodejs).
-
-This keeps the tests fast and lightweight and allows me to write Test State as unit tests that get run as a normal
-part of `sbt test`.
-The concepts are all the same as above — you just...
-
-- use a different ref: a JSDOM element
-- use `DomZipperJs` instead of `FastDomZipperSelenium`
-- use JS methods to interact with the DOM
-
-A full example can be found [here](https://github.com/japgolly/test-state/tree/main/examples/js).
 
 ## Taking a screenshot
 
 If you'd like to take a screenshot at the end, you don't need anything from Test State,
-you simply use Selenium as you normally would. For example, your code could look like this:
+you simply use Playwright as you normally would. For example, your code could look like this:
 
 ```scala
-val driver = newChrome()
+val playwright = Playwright.create()
 try {
-  driver.get("https://yourtesturl.com")
+  val page = newChrome(playwright, "https://test-url.com")
 
   val report = Plan(test, invariant)
     .withoutState
     .withObserver(observer)
-    .withRef(driver)
+    .withRef(page)
     .withRetryPolicy(Retry.Policy.fixedIntervalWithTimeout(100 millis, 10 seconds))
     .run()
 
-  // [!code highlight:5]
+  // [!code highlight:6]
   // Take a screenshot on failure
   if (report.failed) {
-    val file = driver.getScreenshotAs(OutputType.FILE)
-    System.err.println("Screenshot saved to: " + file.getAbsolutePath)
+    val path = Paths.get("screenshot.png")
+    page.screenshot(new Page.ScreenshotOptions().setPath(path))
+    System.err.println(s"Screenshot saved to: $path")
   }
 
   report.assert()
 } finally
-  driver.quit()
+  playwright.close()
 ```
 
 Or if you wanted to capture screenshots after _every_ action, you could install test callbacks:
 
 ```scala
-val driver = newChrome()
+val playwright = Playwright.create()
 try {
-  driver.get("https://test-url.com")
+  val page = newChrome(playwright, "https://test-url.com")
 
-  // [!code highlight:6]
+  // [!code highlight:10]
   // Create a callback that will run after each action completes
-  val takeScreenshotAfterEachAction =
+  val takeScreenshotAfterEachAction = {
+    var counter = 0
     dsl.callbacks.aroundActions.after { (_, name, _) =>
-      val file = driver.getScreenshotAs(OutputType.FILE)
-      println(s"Action $name completed. Screenshot: ${file.getAbsolutePath}")
+      counter += 1
+      val path = Paths.get(s"screenshot-$counter.png")
+      page.screenshot(new Page.ScreenshotOptions().setPath(path))
+      println(s"Action $name completed. Screenshot: $path")
     }
+  }
 
   Plan(test, invariant)
     .withoutState
     .withObserver(observer)
-    .withRef(driver)
+    .withRef(page)
     .withRetryPolicy(Retry.Policy.fixedIntervalWithTimeout(100 millis, 10 seconds))
     .withCallbacks(takeScreenshotAfterEachAction) // [!code highlight]
     .run()
     .assert()
 } finally
-  driver.quit()
+  playwright.close()
 ```
-
-## Parallel testing
-
-A great way to speed up a suite of Selenium tests is to run them all in parallel in the same browser.
-
-Test State provides utilities for doing this.
-See [the documentation here](https://github.com/japgolly/test-state/blob/main/doc/SELENIUM.md#running-tests-in-parallel)
-and [example code here](https://github.com/japgolly/test-state/blob/main/examples/jvm/src/test/scala/teststate/example/selenium/todo_parallel/SeleniumParallelTest.scala).
-
-The `MultiBrowser` and `Tab` utilities allocate a dedicated tab per test and coordinate switching tabs automatically
-around each observation and action.
-Because `FastDomZipperSelenium` runs assertions in-memory and retries happen asynchronously across tabs,
-tests interleave smoothly and finish dramatically faster.
-
-![Parallel Selenium tests running in the same browser](assets/selenium-parallel.gif)
 
 ## Comparisons
 
@@ -648,7 +754,7 @@ Test State takes a different architectural approach, which gives you things none
 
 ### Quick Summary
 
-| Aspect                                 | Raw Selenium                            | Cypress                 | Playwright                | Test State                                                                   |
+| Aspect                                 | Selenium                                | Cypress                 | Playwright                | Test State                                                                   |
 | :------------------------------------- | :-------------------------------------- | :---------------------- | :------------------------ | :--------------------------------------------------------------------------- |
 | **Primary layer**                      | Browser driver                          | Browser runner          | Browser driver + runner   | FP test paradigm on top of any driver                                        |
 | **Auto-wait / retries**                | 🚫 Manual                               | ✅ Built-in (partial)   | ✅ Built-in (partial)     | ✅ Built-in (full)                                                           |
@@ -659,7 +765,7 @@ Test State takes a different architectural approach, which gives you things none
 | **Relative ("around") assertions**     | 🚫 Manual                               | 🚫 Manual               | 🚫 Manual                 | ✅ Built-in                                                                  |
 | **State-machine / property tests**     | 🚫 DIY                                  | 🚫 DIY                  | 🚫 DIY                    | ✅ Built-in                                                                  |
 | **Combine UI + DB + API in one model** | 🚫 DIY                                  | 🚫 Awkward (`cy.task`)  | 🚫 DIY                    | ✅ Native (`Ref` + `Obs`)                                                    |
-| **Share browser across threads**       | ✅ Yes                                  | 🚫 No (single-threaded) | 🚫 No (single-threaded)   | ✅ Yes (also includes util for Selenium)                                     |
+| **Share browser across threads**       | ✅ Yes                                  | 🚫 No (single-threaded) | 🚫 No (single-threaded)   | ✅ Yes (includes util for Selenium)                                          |
 | **Language**                           | Java / Python / C# / Ruby / JS / Kotlin | JS                      | JS / Python / Java / .NET | Scala / Scala.js                                                             |
 
 ### Conclusions
@@ -668,146 +774,6 @@ Test State takes a different architectural approach, which gives you things none
 - If you're in Scala / Scala.js, _or_ you're maintaining large and/or deeply stateful integration suites
   where invariants, model-based state tracking, or readable hierarchical failure reports pay huge dividends,
   Test State solves a whole class of problems that browser runners alone don't address.
-
-## Playwright Update!
-
-**Update:** After writing this article, I've added Playwright support to Test State.
-Now one can have the best of both worlds!
-Playwright's fast browser engine, multi-browser support, and Trace Viewer,
-paired with Test State's DOM zippers, atomic snapshots, invariants, retries, and structured reports.
-
-Because Test State sits above the driver, almost everything stays identical —
-our `Obs` structure, focuses, invariants, test scripts, reports, etc., don't change at all.
-We just:
-
-- swap the exports
-- use Playwright's `Page` as our ref
-- switch to `DomZipperPlaywright`
-- use `.dom` instead of `.dom()` — this is because `FastDomZipperSelenium` is lazy and uses a thunk as its DOM type
-- work with Playwright's `Locator`s when we interact with the page
-
-```scala
-import org.openqa.selenium.WebDriver            // [!code --]
-import com.microsoft.playwright.Page            // [!code ++]
-
-object TestState
-  extends teststate.Exports
-    with teststate.selenium.Exports             // [!code --]
-    with teststate.domzipper.selenium.Exports   // [!code --]
-    with teststate.domzipper.playwright.Exports // [!code ++]
-
-val dsl = Dsl[WebDriver, Obs, Unit]             // [!code --]
-val dsl = Dsl[Page, Obs, Unit]                  // [!code ++]
-
-val observer = dsl.observer { driver =>         // [!code --]
-  val $ = FastDomZipperSelenium.html(driver)    // [!code --]
-val observer = dsl.observer { page =>           // [!code ++]
-  val $ = DomZipperPlaywright.html(page)        // [!code ++]
-  $.ensureConsistency(new Obs(_))
-}
-```
-
-```scala
-object Obs {
-  class TextField($: FastDomZipperSelenium) {                // [!code --]
-    def set(value: String) = $.dom().clearAndSendKeys(value) // [!code --]
-  class TextField($: DomZipperPlaywright) {                  // [!code ++]
-    def set(value: String) = $.dom.fill(value)               // [!code ++]
-    val value              = $.value
-    val enabled            = $.enabled
-  }
-
-  class LoginForm($: FastDomZipperSelenium) { // [!code --]
-  class LoginForm($: DomZipperPlaywright) {   // [!code ++]
-    val email            = new TextField($("input[name=email]"))
-    val password         = new TextField($("input[name=password]"))
-    val clickLoginButton = $("button", _.innerText == "Login")
-                             .prepare(_.dom().click()) // [!code --]
-                             .prepare(_.dom.click())   // [!code ++]
-
-  }
-}
-```
-
-A [full example is here](https://github.com/japgolly/test-state/tree/main/examples/jvm/src/test/scala/teststate/example/playwright).
-
-### Performance
-
-Let's compare Selenium and Playwright for performance.
-
-Interestingly, for the short examples on GitHub, Selenium is faster in terms of wall time.
-Selenium starts up faster but the test takes longer, whereas Playwright starts up slower but the test is faster.
-
-```txt file=selenium.report.txt
-✓ Initial state.
-✓ Add item: 'hello'
-✓ Add item: 'hello2'
-✓ Add item: ' blah 3 '
-✓ Complete item: hello2
-✓ Toggle ShowCompleted
-✓ Toggle ShowCompleted
-✓ Complete item: blah 3
-✓ All pass.
-// [!code highlight:2]
-Performed 10 actions, 97 checks (with 3 retries) in 2.5 sec.
-+ teststate.example.selenium.todo.SeleniumTodoTest 4845ms
-```
-
-```txt file=playwright.report.txt
-✓ Initial state.
-✓ Add item: 'hello'
-✓ Add item: 'hello2'
-✓ Add item: ' blah 3 '
-✓ Complete item: hello2
-✓ Toggle ShowCompleted
-✓ Toggle ShowCompleted
-✓ Complete item: blah 3
-✓ All pass.
-// [!code highlight:2]
-Performed 10 actions, 97 checks in 1.0 sec.
-+ teststate.example.playwright.PlaywrightTodoTest 5777ms
-```
-
-What about on a larger test? I benchmarked a test with 100 steps of 5 actions per step, and these were the results:
-
-```txt file=selenium.report.txt
-✓ Initial state.
-✓ 100 steps
-✓ All pass.
-// [!code highlight:2]
-Performed 500 actions, 3812 checks (with 3 retries) in 187.2 sec.
-Selenium benchmark completed in 202.2 sec.
-```
-
-```txt file=playwright.report.txt
-✓ Initial state.
-✓ 100 steps
-✓ All pass.
-// [!code highlight:2]
-Performed 500 actions, 3812 checks in 44.4 sec.
-Playwright benchmark completed in 49.9 sec.
-```
-
-That's about 400 ms/action with Selenium + Jsoup, and about 100 ms/action with Playwright.
-Playwright is 4x faster!
-
-Because Selenium + Jsoup is 5-50x faster than just Selenium, that means that Playwright is 20-200x faster.
-Talk about a speed-up!
-
-### A caveat
-
-One caveat I discovered with Playwright on the JVM: **it's strictly single-threaded** 😱 —
-a `Playwright` instance (along with any `Browser`, `BrowserContext`, or `Page` created from it)
-can only be used from the thread that created it, and cannot be shared across threads. In practice this means:
-
-- You can't share one browser across parallel test threads the way Test State's `MultiBrowser` does for Selenium —
-  each thread needs its own `Playwright` instance, or calls must be funnelled through a single dedicated thread.
-
-- If your tests run in an async/effect runtime (`Future`, Cats Effect `IO`, ZIO, etc.), you need to make sure
-  Playwright calls stay pinned to a single thread rather than hopping across a thread pool.
-
-It seems that if you want parallel Playwright testing, you need to have multiple browsers running.
-Oh well. Good to know.
 
 And that brings us to the end.
 I hope you've enjoyed reading this.
