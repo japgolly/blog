@@ -135,7 +135,7 @@ Documentation on the DOM zipper API can be found
 
 ### Implementations
 
-Test State comes with a number of DOM zipper implementations
+Test State comes with a number of DOM zipper implementations:
 
 - a JS implementation for use from Scala.js
 - a JVM implementation using [Jsoup](https://jsoup.org) for static, in-memory HTML
@@ -165,7 +165,7 @@ are either Selenium or Playwright.
 It's common knowledge that Selenium is kind of slow.
 As such there are two DOM zippers available for Selenium:
 
-1. `DomZipperSelenium` - Uses straightforward Selenium. (slow)
+1. `DomZipperSelenium` - Uses straightforward Selenium (slow).
 1. `FastDomZipperSelenium` - Uses `DomZippersFastAndSlow` which fuses two DOM zippers together and uses the fast
    zipper for _inspection_, and the slow zipper for _interaction_. `FastDomZipperSelenium` uses Selenium on the slow path
    and [Jsoup](https://jsoup.org/) on the fast path, meaning that inspection occurs in-memory rather than the
@@ -232,7 +232,7 @@ Playwright benchmark completed in 49.9 sec.
 That's about 400 ms/action with Selenium + Jsoup, and about 100 ms/action with Playwright.
 Playwright is 4x faster!
 
-Because Selenium + Jsoup is 5-50x faster than raw Selenium, that means that Playwright is 20-200x faster.
+And since Selenium + Jsoup is already 5-50x faster than raw Selenium, that puts Playwright at roughly 20-200x faster.
 Talk about a speed-up!
 
 ### Parallelism
@@ -250,10 +250,11 @@ tests interleave smoothly and finish dramatically faster.
 
 ![Parallel Selenium tests running in the same browser](assets/selenium-parallel.gif)
 
-Playwright isn't thread-safe and so if you want parallelism you need to supply your own mutex and lock
+Playwright isn't thread-safe and so if you want parallelism you need to supply your own mutex
 so that it's only ever used from one thread at a time.
-Because Playwright implicitly waits for elements to become available, even if you add your own locking, it would end up
-running concurrently but not in parallel.
+Because Playwright implicitly waits for elements to become available, even if you add your own locking,
+other threads end up blocked waiting on the lock while Playwright waits, defeating the point.
+
 Therefore it's recommended to use separate `Playwright` instances in parallel, rather than sharing the browser.
 This makes it a bit more resource-heavy.
 
@@ -291,6 +292,7 @@ object TestState
     val browser = playwright.chromium().launch()
     val page = browser.newPage()
     page.navigate(url)
+    // fail fast and let Test State's retry policy handle waiting
     page.setDefaultTimeout(1000)
     page
   }
@@ -468,15 +470,15 @@ There are two ways of improving upon this.
    ```scala
    def setLoginEmail(value: String) =
      dsl.action(s"Set login email: $value").attempt(_.obs.loginFormAction(
-       _.email.set(value))
+       _.email.set(value)))
 
    def setLoginPassword(value: String) =
      dsl.action(s"Set login password: $value").attempt(_.obs.loginFormAction(
-       _.password.set(value))
+       _.password.set(value)))
 
    val clickLoginButton =
      dsl.action("Click login button").attempt(_.obs.loginFormAction(
-       _.loginButton.dom.click()
+       _.loginButton.dom.click()))
    ```
 
 1. Use pre-conditions:
@@ -526,6 +528,7 @@ There are two ways to mitigate this.
    ```
 
 2. Use `.prepare` to prepare a click function:
+
    ```scala
    // In Obs:
    val clickLoginButton: () => Unit =
@@ -536,6 +539,7 @@ There are two ways to mitigate this.
      dsl.action("Click login button")(_.obs.loginForm.get.clickLoginButton())
    ```
 
+Preparing a click function is a bit more verbose but it totally prevents live inspection.
 It's up to you how safe/pedantic you want to be.
 
 ### Writing tests
@@ -576,7 +580,7 @@ val invariant =
 
 ### Running tests
 
-First we need an observer. It takes a `Ref` (which in our case is a Selenium `WebDriver`) and returns an `Obs`.
+First we need an observer. It takes a `Ref` (which in our case is a Playwright `Page`) and returns an `Obs`.
 
 ```scala
 val observer = dsl.observer { page =>
@@ -609,7 +613,7 @@ try {
   playwright.close()
 ```
 
-## Taking a screenshot
+## Taking screenshots
 
 If you'd like to take a screenshot at the end, you don't need anything from Test State,
 you simply use Playwright as you normally would. For example, your code could look like this:
@@ -674,8 +678,8 @@ try {
 
 Before comparing them directly, it's worth clarifying a layer distinction:
 [Selenium](https://www.selenium.dev/), [Playwright](https://playwright.dev/), and [Cypress](https://www.cypress.io/)
-are browser automation tools (with test runners), whereas Scala Test State sits one level above the driver.
-As such, it could theoretically work in conjunction with any of them.
+are browser automation tools / test runners, whereas Scala Test State sits one level above the driver
+(which is why it already works with both Selenium and Playwright and could work with others too).
 
 ### What Playwright and Cypress get right
 
@@ -752,21 +756,21 @@ Test State takes a different architectural approach, which gives you things none
    Test State models tests as hierarchical trees of groups, actions, pre/post-conditions, and invariants,
    allowing for a rich report that users can use to trace through the entire test.
 
-### Quick Summary
+### Summary
 
-| Aspect                                 | Selenium                                | Cypress                 | Playwright                | Test State                                                                   |
-| :------------------------------------- | :-------------------------------------- | :---------------------- | :------------------------ | :--------------------------------------------------------------------------- |
-| **Primary layer**                      | Browser driver                          | Browser runner          | Browser driver + runner   | FP test paradigm on top of any driver                                        |
-| **Auto-wait / retries**                | 🚫 Manual                               | ✅ Built-in (partial)   | ✅ Built-in (partial)     | ✅ Built-in (full)                                                           |
-| **Assertion consistency**              | 🚫 Sequential                           | 🚫 Sequential           | 🚫 Sequential             | ✅ Atomic (all checks must pass on the same snapshot)                        |
-| **DOM read speed**                     | 🚫 Slow (chatty WebDriver)              | ✅ Fast (in-browser)    | ✅ Fast (CDP/WS)          | ✅ Fast                                                                      |
-| **Debugging tools**                    | 🚫 DIY screenshots                      | ✅ Time-travel UI       | ✅ Trace Viewer / video   | ✅ Hierarchical reports + scoped DOM excerpts + whatever the driver supports |
-| **First-class invariants**             | 🚫 No                                   | 🚫 No                   | 🚫 No                     | ✅ Yes                                                                       |
-| **Relative ("around") assertions**     | 🚫 Manual                               | 🚫 Manual               | 🚫 Manual                 | ✅ Built-in                                                                  |
-| **State-machine / property tests**     | 🚫 DIY                                  | 🚫 DIY                  | 🚫 DIY                    | ✅ Built-in                                                                  |
-| **Combine UI + DB + API in one model** | 🚫 DIY                                  | 🚫 Awkward (`cy.task`)  | 🚫 DIY                    | ✅ Native (`Ref` + `Obs`)                                                    |
-| **Share browser across threads**       | ✅ Yes                                  | 🚫 No (single-threaded) | 🚫 No (single-threaded)   | ✅ Yes (includes util for Selenium)                                          |
-| **Language**                           | Java / Python / C# / Ruby / JS / Kotlin | JS                      | JS / Python / Java / .NET | Scala / Scala.js                                                             |
+| Aspect                                 | Selenium                                | Cypress                     | Playwright                  | Test State                                                                   |
+| :------------------------------------- | :-------------------------------------- | :-------------------------- | :-------------------------- | :--------------------------------------------------------------------------- |
+| **Primary layer**                      | Browser driver                          | Browser runner              | Browser driver + runner     | FP test paradigm on top of any driver                                        |
+| **Auto-wait / retries**                | 🚫 Manual                               | ✅ Built-in (per assertion) | ✅ Built-in (per assertion) | ✅ Built-in (whole step / configurable)                                      |
+| **Assertion consistency**              | 🚫 Sequential                           | 🚫 Sequential               | 🚫 Sequential               | ✅ Atomic (all checks must pass on the same snapshot)                        |
+| **DOM read speed**                     | 🚫 Slow (chatty WebDriver)              | ✅ Fast (in-browser)        | ✅ Fast (CDP/WS)            | ✅ Fast                                                                      |
+| **Debugging tools**                    | 🚫 DIY screenshots                      | ✅ Time-travel UI           | ✅ Trace Viewer / video     | ✅ Hierarchical reports + scoped DOM excerpts + whatever the driver supports |
+| **First-class invariants**             | 🚫 No                                   | 🚫 No                       | 🚫 No                       | ✅ Yes                                                                       |
+| **Relative ("around") assertions**     | 🚫 Manual                               | 🚫 Manual                   | 🚫 Manual                   | ✅ Built-in                                                                  |
+| **State-machine / property tests**     | 🚫 DIY                                  | 🚫 DIY                      | 🚫 DIY                      | ✅ Built-in                                                                  |
+| **Combine UI + DB + API in one model** | 🚫 DIY                                  | 🚫 Awkward (`cy.task`)      | 🚫 DIY                      | ✅ Native (`Ref` + `Obs`)                                                    |
+| **Share browser across threads**       | ✅ Yes (with locking)                   | 🚫 No (single-threaded)     | 🚫 Impractical              | ✅ Yes (includes util for Selenium)                                          |
+| **Language**                           | Java / Python / C# / Ruby / JS / Kotlin | JS                          | JS / Python / Java / .NET   | Scala / Scala.js                                                             |
 
 ### Conclusions
 
