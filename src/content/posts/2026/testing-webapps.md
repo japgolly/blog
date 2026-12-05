@@ -4,8 +4,10 @@ pubDatetime: 2026-12-01T12:00:00+11:00
 tags:
   - fp
   - integration-testing
+  - playwright
   - programming
   - scala
+  - selenium
   - test-state
   - testing
 description: A practical guide to webapp testing with Scala Test State and DOM zippers, and how it compares to Selenium, Playwright, and Cypress.
