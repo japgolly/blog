@@ -153,9 +153,9 @@ part of `sbt test`.
 
 When choosing a DOM zipper implementation, most of the code and concepts stay the same. The differences are:
 
-- you use a different ref (eg. a JSDOM element instead of a Selenium `WebDriver`)
-- you use a different zipper (eg. `DomZipperJs` instead of `DomZipperPlaywright`)
-- the DOM type is different (eg. a JSDOM element instead of a Selenium `WebElement`)
+1. you use a different ref (eg. a JSDOM element instead of a Selenium `WebDriver`)
+1. you use a different zipper (eg. `DomZipperJs` instead of `DomZipperSelenium`)
+1. the DOM type is different (eg. a JSDOM element instead of a Selenium `WebElement`)
 
 ## Selenium or Playwright?
 
@@ -173,7 +173,7 @@ As such there are two DOM zippers available for Selenium:
    and [Jsoup](https://jsoup.org/) on the fast path, meaning that inspection occurs in-memory rather than the
    Selenium `WebDriver` making HTTP calls.
    This results in speedups of 5-50x.
-   The zipper API is the same.
+   The zipper API is the same so it's a drop-in replacement.
 
 Let's compare Selenium and Playwright for performance.
 We'll use `FastDomZipperSelenium` as our Selenium zipper.
@@ -231,7 +231,7 @@ Performed 500 actions, 3812 checks in 44.4 sec.
 Playwright benchmark completed in 49.9 sec.
 ```
 
-That's about 400 ms/action with Selenium + Jsoup, and about 100 ms/action with Playwright.
+That's about 400 ms/action on average with Selenium + Jsoup, and about 100 ms/action with Playwright.
 Playwright is 4x faster!
 
 And since Selenium + Jsoup is already 5-50x faster than raw Selenium, that puts Playwright at roughly 20-200x faster.
@@ -541,6 +541,8 @@ There are two ways to mitigate this.
      dsl.action("Click login button")(_.obs.loginForm.get.clickLoginButton())
    ```
 
+Exposing the dom (i.e. a Playwright `Locator`) is better than exposing the zipper
+but it still facilitates dynamic inspection.
 Preparing a click function is a bit more verbose but it totally prevents live inspection.
 It's up to you how safe/pedantic you want to be.
 
@@ -580,6 +582,8 @@ val invariant =
    !(loginFormVisible.run(os) && accountInfoVisible.run(os)))
 ```
 
+That's all there is to it. Short and sweet.
+
 ### Running tests
 
 First we need an observer. It takes a `Ref` (which in our case is a Playwright `Page`) and returns an `Obs`.
@@ -608,7 +612,7 @@ try {
     .withoutState
     .withObserver(observer)
     .withRef(page)
-    .withRetryPolicy(Retry.Policy.fixedIntervalWithTimeout(100 millis, 10 seconds))
+    .withRetryPolicy(Retry.Policy.fixedIntervalWithTimeout(20 millis, 10 seconds))
     .run()
     .assert()
 } finally
@@ -629,7 +633,7 @@ try {
     .withoutState
     .withObserver(observer)
     .withRef(page)
-    .withRetryPolicy(Retry.Policy.fixedIntervalWithTimeout(100 millis, 10 seconds))
+    .withRetryPolicy(Retry.Policy.fixedIntervalWithTimeout(20 millis, 10 seconds))
     .run()
 
   // [!code highlight:6]
@@ -668,7 +672,7 @@ try {
     .withoutState
     .withObserver(observer)
     .withRef(page)
-    .withRetryPolicy(Retry.Policy.fixedIntervalWithTimeout(100 millis, 10 seconds))
+    .withRetryPolicy(Retry.Policy.fixedIntervalWithTimeout(20 millis, 10 seconds))
     .withCallbacks(takeScreenshotAfterEachAction) // [!code highlight]
     .run()
     .assert()
@@ -769,6 +773,7 @@ Test State takes a different architectural approach, which gives you things none
 | **Debugging tools**                    | 🚫 DIY screenshots                      | ✅ Time-travel UI           | ✅ Trace Viewer / video     | ✅ Hierarchical reports + scoped DOM excerpts + whatever the driver supports |
 | **First-class invariants**             | 🚫 No                                   | 🚫 No                       | 🚫 No                       | ✅ Yes                                                                       |
 | **Relative ("around") assertions**     | 🚫 Manual                               | 🚫 Manual                   | 🚫 Manual                   | ✅ Built-in                                                                  |
+| **Wrap each action**                   | 🚫 No                                   | 🚫 No                       | 🚫 No                       | ✅ Yes                                                                       |
 | **State-machine / property tests**     | 🚫 DIY                                  | 🚫 DIY                      | 🚫 DIY                      | ✅ Built-in                                                                  |
 | **Combine UI + DB + API in one model** | 🚫 DIY                                  | 🚫 Awkward (`cy.task`)      | 🚫 DIY                      | ✅ Native (`Ref` + `Obs`)                                                    |
 | **Share browser across threads**       | ✅ Yes (with locking)                   | 🚫 No (single-threaded)     | 🚫 Impractical              | ✅ Yes (includes util for Selenium)                                          |
@@ -776,10 +781,10 @@ Test State takes a different architectural approach, which gives you things none
 
 ### Conclusions
 
-- If you're outside the Scala ecosystem or your E2E tests are short, Playwright is quite good.
-- If you're in Scala / Scala.js, _or_ you're maintaining large and/or deeply stateful integration suites
-  where invariants, model-based state tracking, or readable hierarchical failure reports pay huge dividends,
-  Test State solves a whole class of problems that browser runners alone don't address.
+- If you can't use Scala or your E2E tests are short, Playwright is quite good.
+- If you're in Scala / Scala.js, _or_ you're maintaining large and/or deeply stateful integration suites,
+  then [Test State](https://github.com/japgolly/test-state) is gonna solve a whole class of problems
+  that browser runners alone don't address.
 
 And that brings us to the end.
 I hope you've enjoyed reading this.
