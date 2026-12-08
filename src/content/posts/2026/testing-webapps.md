@@ -94,12 +94,16 @@ val passwordField = loginForm("input[name=password]")
 val loginButton   = loginForm("button", 2 of 2)
 ```
 
-Each line will throw an exception if there's more than one matching element.
-The `loginForm("button", 2 of 2)` throws an exception if there aren't exactly 2 buttons to choose from.
-This helps you fail early if your inspection logic needs an update, rather than the test silently proceeding
+Each line above will fail if there's more than one matching element.
+How failure is handled is configurable, but the default is to throw an exception,
+and fail and retry the entire observation.
+_(The other two built-in means of handling failure are to return an `Option[Result]` or an `Either[String, Result]`, plus you can also provide your own handler.)_
+
+The `loginForm("button", 2 of 2)` fails if there aren't exactly 2 buttons to choose from.
+This helps you fail fast if your inspection logic needs an update, rather than the test silently proceeding
 with the wrong elements.
-For example, if a third button was added and the login button changed from the 2nd to the 3rd, rather than the tests
-saying they successfully clicked Login, you'd get an error message like this:
+For example, if a third button was added and the login button changed from the second to the third,
+rather than the tests saying they successfully clicked Login, you'd get an error message like this:
 
 ```txt
 ✘ Observation
@@ -114,7 +118,7 @@ saying they successfully clicked Login, you'd get an error message like this:
     </form>
 ```
 
-Notice that it's scoped to the HTML of `loginForm` rather than showing you the whole page.
+Notice that the output is scoped to the HTML of `loginForm` rather than showing you the whole page.
 
 You might want to make your test more robust by checking the button text rather than position.
 Such code would look like this:
@@ -149,7 +153,7 @@ I tend to test in Node with [JSDOM](https://jsdom.org/) using
 [scala-js-env-jsdom-nodejs](https://github.com/scala-js/scala-js-env-jsdom-nodejs).
 This keeps the tests fast and lightweight and allows me to write Test State as unit tests that get run as a normal
 part of `sbt test`.
-(A full example can be found [here](https://github.com/japgolly/test-state/tree/main/examples/js).)
+_(A demo can be found [here](https://github.com/japgolly/test-state/tree/main/examples/js), or if you're really ambitious, there are tons of examples of a Big Serious real-world app being tested with it [here in ShipReq](https://github.com/shipreq/shipreq/tree/main/Code/webapp-client-project/src/test/scala/shipreq/webapp/client/project/app).)_
 
 When choosing a DOM zipper implementation, most of the code and concepts stay the same. The differences are:
 
@@ -231,7 +235,7 @@ Performed 500 actions, 3812 checks in 44.4 sec.
 Playwright benchmark completed in 49.9 sec.
 ```
 
-That's about 400 ms/action on average with Selenium + Jsoup, and about 100 ms/action with Playwright.
+That's about 400 ms/(action + obs) on average with Selenium + Jsoup, and about 100 ms/(action + obs) with Playwright.
 Playwright is 4x faster!
 
 And since Selenium + Jsoup is already 5-50x faster than raw Selenium, that puts Playwright at roughly 20-200x faster.
