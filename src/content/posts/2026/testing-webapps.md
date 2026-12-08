@@ -105,7 +105,7 @@ with the wrong elements.
 For example, if a third button was added and the login button changed from the second to the third,
 rather than the tests saying they successfully clicked Login, you'd get an error message like this:
 
-```txt
+```txt test-state-report
 ✘ Observation
     DomZipperException: Query failed: [button]. Expected 2 results, not 3.
     DESC: html -> main .sidebar form.login
@@ -189,7 +189,7 @@ We'll use `FastDomZipperSelenium` as our Selenium zipper.
 Interestingly, for the short examples on GitHub, Selenium is faster in terms of wall time.
 Selenium starts up faster but the test takes longer, whereas Playwright starts up slower but the test is faster.
 
-```txt file=selenium.report.txt
+```txt test-state-report file=selenium.report.txt
 ✓ Initial state.
 ✓ Add item: 'hello'
 ✓ Add item: 'hello2'
@@ -204,7 +204,7 @@ Performed 10 actions, 97 checks (with 3 retries) in 2.5 sec.
 + teststate.example.selenium.todo.SeleniumTodoTest 4845ms
 ```
 
-```txt file=playwright.report.txt
+```txt test-state-report file=playwright.report.txt
 ✓ Initial state.
 ✓ Add item: 'hello'
 ✓ Add item: 'hello2'
@@ -221,7 +221,7 @@ Performed 10 actions, 97 checks in 1.0 sec.
 
 What about on a larger test? I benchmarked a test with 100 steps of 5 actions per step, and these were the results:
 
-```txt file=selenium.report.txt
+```txt test-state-report file=selenium.report.txt
 ✓ Initial state.
 ✓ 100 steps
 ✓ All pass.
@@ -230,7 +230,7 @@ Performed 500 actions, 3812 checks (with 3 retries) in 187.2 sec.
 Selenium benchmark completed in 202.2 sec.
 ```
 
-```txt file=playwright.report.txt
+```txt test-state-report file=playwright.report.txt
 ✓ Initial state.
 ✓ 100 steps
 ✓ All pass.
@@ -643,7 +643,7 @@ try {
 
 This yields a report like the following on success:
 
-```txt
+```txt test-state-report
 ✓ Initial state.
 ✓ Set login email: testuser123@test.com
 ✓ Set login password: wrong
@@ -657,7 +657,7 @@ Performed 5 actions, 18 checks in 612 ms.
 And if we had a bug that rendered account info after login _without_ hiding the login form,
 we could expect to see:
 
-```txt
+```txt test-state-report
 ✓ Initial state.
 ✓ Set login email: testuser123@test.com
 ✓ Set login password: wrong
