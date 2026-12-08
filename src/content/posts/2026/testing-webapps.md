@@ -94,9 +94,9 @@ val passwordField = loginForm("input[name=password]")
 val loginButton   = loginForm("button", 2 of 2)
 ```
 
-Each line above will fail if there's more than one matching element.
+Each line above will fail if there isn't exactly one matching element.
 How failure is handled is configurable, but the default is to throw an exception,
-and fail and retry the entire observation.
+failing and retrying the entire observation.
 _(The other two built-in means of handling failure are to return an `Option[Result]` or an `Either[String, Result]`, plus you can also provide your own handler.)_
 
 The `loginForm("button", 2 of 2)` fails if there aren't exactly 2 buttons to choose from.
@@ -153,7 +153,7 @@ I tend to test in Node with [JSDOM](https://jsdom.org/) using
 [scala-js-env-jsdom-nodejs](https://github.com/scala-js/scala-js-env-jsdom-nodejs).
 This keeps the tests fast and lightweight and allows me to write Test State as unit tests that get run as a normal
 part of `sbt test`.
-_(A demo can be found [here](https://github.com/japgolly/test-state/tree/main/examples/js), or if you're really ambitious, there are tons of examples of a Big Serious real-world app being tested with it [here in ShipReq](https://github.com/shipreq/shipreq/tree/main/Code/webapp-client-project/src/test/scala/shipreq/webapp/client/project/app).)_
+_(A demo can be found [here](https://github.com/japgolly/test-state/tree/main/examples/js), or if you're really ambitious, there are tons of examples of a Big Serious real-world app being tested with it [here in ShipReq](https://github.com/shipreq/shipreq/tree/main/Code/webapp-client-project/src/test/scala/shipreq/webapp/client/project/app/pages).)_
 
 When choosing a DOM zipper implementation, most of the code and concepts stay the same. The differences are:
 
@@ -176,8 +176,12 @@ As such there are two DOM zippers available for Selenium:
    zipper for _inspection_, and the slow zipper for _interaction_. `FastDomZipperSelenium` uses Selenium on the slow path
    and [Jsoup](https://jsoup.org/) on the fast path, meaning that inspection occurs in-memory rather than the
    Selenium `WebDriver` making HTTP calls.
-   This results in speedups of 5-50x.
+   This has resulted in speedups of 5-50x in real-world examples.
    The zipper API is the same so it's a drop-in replacement.
+
+For Playwright there's only one DOM zipper available: `DomZipperPlaywright`.
+You could use `DomZippersFastAndSlow` yourself to pair it up with Jsoup if you wanted to,
+but Playwright's fast enough and smart enough that it's not necessary.
 
 Let's compare Selenium and Playwright for performance.
 We'll use `FastDomZipperSelenium` as our Selenium zipper.
@@ -238,9 +242,6 @@ Playwright benchmark completed in 49.9 sec.
 That's about 400 ms/(action + obs) on average with Selenium + Jsoup, and about 100 ms/(action + obs) with Playwright.
 Playwright is 4x faster!
 
-And since Selenium + Jsoup is already 5-50x faster than raw Selenium, that puts Playwright at roughly 20-200x faster.
-Talk about a speed-up!
-
 ### Parallelism
 
 A great way to speed up a suite of Selenium tests is to run them all in parallel in the same browser.
@@ -276,7 +277,18 @@ It's faster than Selenium, plus it has better tracing/debugging tools available.
 
 ### Getting started
 
-The first thing we'll do is create our own `TestState` object and mixin our choice of features.
+Firstly let's add the dependencies to our `sbt` build:
+
+```scala
+val TestStateVer = "3.3.0"
+
+libraryDependencies ++= Seq(
+  "com.github.japgolly.test-state" %% "core"                  % TestStateVer % Test,
+  "com.github.japgolly.test-state" %% "dom-zipper-playwright" % TestStateVer % Test,
+)
+```
+
+Next we'll create our own `TestState` object and mixin our choice of features.
 
 ```scala
 object TestState
@@ -298,8 +310,9 @@ object TestState
     val browser = playwright.chromium().launch()
     val page = browser.newPage()
     page.navigate(url)
-    // fail fast and let Test State's retry policy handle waiting
-    page.setDefaultTimeout(1000)
+    // timeout after 3s instead of the default 30s
+    // keep in mind that we'll also have retries at the test-state level
+    page.setDefaultTimeout(3000)
     page
   }
 }
@@ -363,9 +376,9 @@ For example, we could create a `TextField` and use it in `LoginForm`:
 ```scala
 object Obs {
   class TextField($: DomZipperPlaywright) {
-    def set(value: String) = $.dom.fill(value)
-    val value              = $.value
-    val enabled            = $.enabled
+    def set(value: String): Unit = $.dom.fill(value)
+    val value: String            = $.value
+    val enabled: Boolean         = $.enabled
   }
 
   class LoginForm($: DomZipperPlaywright) {
@@ -395,7 +408,8 @@ First we'll create a Test State DSL and specify our types:
 import com.microsoft.playwright.Page
 
 object TestDsl {
-  val dsl = Dsl[Page, Obs, Unit] // F[_] = Id, Error = String
+            // [Ref, Obs, State]
+  val dsl = Dsl[Page, Obs, Unit] // defaults to F[_] = Id, Error = String
 }
 ```
 
@@ -403,7 +417,8 @@ object TestDsl {
 > We're using `Id` as our effect type because it makes observations so much easier,
 > and it's the intended way of using Playwright (a Java library) and DOM zippers.
 > We already get the benefits of FP via Test State itself, plus if we really want to,
-> we can apply a transformation to something like `IO` at the end of our test construction.
+> we can apply a transformation to something like `IO` at the end of our test construction,
+> or wrap our entire observation in `IO`.
 
 Next we start adding focuses for all the data that we want to be able to assert in our tests.
 
@@ -448,7 +463,7 @@ object TestDsl {
 You might object to me using `.get` because it can throw exceptions and you'd be right.
 There are two ways of improving upon this.
 
-1. Use `.attempt` and pattern match:
+1. Use `.attempt` and pattern match, returning an optional error message:
 
    ```scala
    def setLoginEmail(value: String) =
@@ -503,7 +518,9 @@ There are two ways of improving upon this.
      dsl.action("Click login button")(_.obs.loginForm.get.loginButton.dom.click())
    ```
 
-Speaking of conditions, we can also add post-conditions to our actions:
+   This will only run our actions if our pre-conditions are true, meaning that `.get` will never fail.
+
+Speaking of conditions, we could also add post-conditions to our actions to make things safer:
 
 ```scala
 def setLoginEmail(e: String) =
@@ -556,6 +573,7 @@ Now we're ready to use our DSL to write tests.
 
 ```scala
 val test = (
+  // Set the login user
   setLoginEmail("testuser123@test.com")
 
   // Attempt login with wrong password
@@ -600,7 +618,7 @@ val observer = dsl.observer { page =>
 ```
 
 We're using `ensureConsistency` here to ensure that the state of the page doesn't change mid-observation.
-If the page _does_ change during observation then an error will be thrown and our retry policy will kick in.
+If the page _does_ change during observation, then an error will be thrown and our retry policy will kick in.
 This ensures the target site is stable, and if not, has enough time to stabilise.
 
 To be able to run our tests we simply create a test plan,
@@ -623,7 +641,41 @@ try {
   playwright.close()
 ```
 
-## Taking screenshots
+This yields a report like the following on success:
+
+```txt
+✓ Initial state.
+✓ Set login email: testuser123@test.com
+✓ Set login password: wrong
+✓ Click login button
+✓ Set login password: test_account_123_!
+✓ Click login button
+✓ All pass.
+Performed 5 actions, 18 checks in 612 ms.
+```
+
+And if we had a bug that rendered account info after login _without_ hiding the login form,
+we could expect to see:
+
+```txt
+✓ Initial state.
+✓ Set login email: testuser123@test.com
+✓ Set login password: wrong
+✓ Click login button
+✓ Set login password: test_account_123_!
+✘ Click login button
+  ✓ Pre-conditions
+    ✓ Login form is visible should be true.
+  ✓ Action
+  ✘ Post-conditions
+    ✘ Login form is visible should be false, got true.
+    ✓ Account username should contain "testuser123".
+  ✘ Invariants
+    ✘ Login form and account info are mutually exclusive.
+Performed 5 actions, 18 checks (with 42 retries) in 10.6 sec.
+```
+
+## Screenshots
 
 If you'd like to take a screenshot at the end, you don't need anything from Test State,
 you simply use Playwright as you normally would. For example, your code could look like this:
@@ -683,6 +735,49 @@ try {
 } finally
   playwright.close()
 ```
+
+## Traces
+
+Similarly, you can record a [Playwright trace](https://playwright.dev/java/docs/trace-viewer-intro)
+and save it only when a test fails — giving you Test State's structured report _and_ Playwright's Trace Viewer:
+
+```scala
+val playwright = Playwright.create()
+try {
+  val page = newChrome(playwright, "https://test-url.com")
+
+  // [!code highlight:6]
+  val tracing = page.context().tracing()
+  tracing.start(new Tracing.StartOptions()
+    .setScreenshots(true)
+    .setSnapshots(true)
+    .setSources(true)
+  )
+
+  val report = Plan(test, invariant)
+    .withoutState
+    .withObserver(observer)
+    .withRef(page)
+    .withRetryPolicy(Retry.Policy.fixedIntervalWithTimeout(20 millis, 10 seconds))
+    .run()
+
+  // [!code highlight:8]
+  // Save the trace on failure
+  if (report.failed) {
+    val path = Paths.get("trace.zip")
+    tracing.stop(new Tracing.StopOptions().setPath(path))
+    System.err.println(s"Trace saved to: $path")
+  } else {
+    tracing.stop()
+  }
+
+  report.assert()
+} finally
+  playwright.close()
+```
+
+You can then inspect `trace.zip` by dropping it into [trace.playwright.dev](https://trace.playwright.dev/)
+(which runs locally in your browser) or opening it via Playwright's CLI.
 
 ## Comparisons
 
@@ -757,9 +852,18 @@ Test State takes a different architectural approach, which gives you things none
    and run randomised property tests or state-machine loops —
    all reusing the same actions, observations, and invariants.
 
-1. **"Around" assertions.**
-   Test State can express relative "around" assertions
-   (eg. `userCount.assert.increaseBy(1)`, `balance.assert.noChange`).
+1. **Around-action support.**
+   Test State has two around-action capabilities: assertions and callbacks.
+
+   **Assertions:** You can express relative "around" assertions
+   (eg. `userCount.assert.increaseBy(1)`, `balance.assert.noChange`)
+   and have the library take care of gathering data before and after actions (including managing retries).
+
+   **Callbacks:** You can supply callbacks to run around each action,
+   for example, taking screenshots or logging action durations.
+   In fact you can call `.withLogging` on your test plan to have all observations and actions logged in colour,
+   with additional info and durations, and all this functionality is implemented in user-land without special
+   privileges.
 
 1. **Structured, multi-failure reports instead of fail-fast scripts.**
    Selenium, Playwright, and Cypress all centre around stack traces and flat test output.
@@ -777,7 +881,7 @@ Test State takes a different architectural approach, which gives you things none
 | **Debugging tools**                    | 🚫 DIY screenshots                      | ✅ Time-travel UI           | ✅ Trace Viewer / video     | ✅ Hierarchical reports + scoped DOM excerpts + whatever the driver supports |
 | **First-class invariants**             | 🚫 No                                   | 🚫 No                       | 🚫 No                       | ✅ Yes                                                                       |
 | **Relative ("around") assertions**     | 🚫 Manual                               | 🚫 Manual                   | 🚫 Manual                   | ✅ Built-in                                                                  |
-| **Wrap each action**                   | 🚫 No                                   | 🚫 No                       | 🚫 No                       | ✅ Yes                                                                       |
+| **Around-action hooks**                | 🚫 No                                   | 🚫 No                       | 🚫 No                       | ✅ Yes                                                                       |
 | **State-machine / property tests**     | 🚫 DIY                                  | 🚫 DIY                      | 🚫 DIY                      | ✅ Built-in                                                                  |
 | **Combine UI + DB + API in one model** | 🚫 DIY                                  | 🚫 Awkward (`cy.task`)      | 🚫 DIY                      | ✅ Native (`Ref` + `Obs`)                                                    |
 | **Share browser across threads**       | ✅ Yes (with locking)                   | 🚫 No (single-threaded)     | 🚫 Impractical              | ✅ Yes (includes util for Selenium)                                          |
@@ -786,8 +890,9 @@ Test State takes a different architectural approach, which gives you things none
 ### Conclusions
 
 - If you can't use Scala or your E2E tests are short, Playwright is quite good.
-- If you're in Scala / Scala.js, _or_ you're maintaining large and/or deeply stateful integration suites,
-  then [Test State](https://github.com/japgolly/test-state) is gonna solve a whole class of problems
+- If you're happy to write your tests in Scala (your webapp itself can be in any language!),
+  then especially for large or deeply stateful integration suites,
+  [Test State](https://github.com/japgolly/test-state) is gonna solve a whole class of problems
   that browser runners alone don't address.
 
 And that brings us to the end.
