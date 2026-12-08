@@ -142,5 +142,12 @@
     .highlighted-word {
       @apply border-border rounded-sm border px-0.5 py-px;
     }
+    .report-pass {
+      @apply text-green-600! dark:text-green-400!;
+    }
+    .report-fail,
+    .report-fail span {
+      @apply text-red-600! dark:text-red-400!;
+    }
   }
 }

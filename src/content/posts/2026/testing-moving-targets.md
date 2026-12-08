@@ -221,7 +221,7 @@ and if a test fails we should be able to show more info so that the user can tra
 It should also include an `Option[Err]`.
 An example could be this on success:
 
-```txt
+```txt test-state-report
 ✓ Main test
   ✓ Login
   ✓ Search for item
@@ -233,7 +233,7 @@ Performed 23 actions, 19 checks.
 
 And this on failure:
 
-```txt
+```txt test-state-report
 ✘ Main test
   ✘ Login
     ✓ Set username to test123
@@ -592,7 +592,7 @@ And voilà, we're done.
 We simply create our `Ref` outside our test and call this method.
 If we call `.assert()` on our `Report` we see this:
 
-```txt
+```txt test-state-report
 ✓ Initial state.
 ✓ Create user: Alice
 ✓ Delete user
@@ -605,7 +605,7 @@ Rather than customise these,
 we can ask for more detail simply by calling `.assert(useFailSettingsOnPass = true)`,
 which results in this:
 
-```txt
+```txt test-state-report
 ✓ Initial state.
   ✓ User name should be None.
 ✓ Create user: Alice

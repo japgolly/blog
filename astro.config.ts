@@ -10,6 +10,7 @@ import {
   transformerNotationWordHighlight,
 } from "@shikijs/transformers";
 import { transformerFileName } from "./src/utils/transformers/fileName";
+import { transformerTestStateReport } from "./src/utils/transformers/testStateReport";
 import { rehypeTableWrapper } from "./src/utils/rehypeTableWrapper";
 import { inlineTocDeprecation, rehypeInlineToc } from "./src/utils/rehypeInlineToc";
 import config from "./astro-paper.config";
@@ -47,6 +48,7 @@ export default defineConfig({
         transformerNotationHighlight(),
         transformerNotationWordHighlight(),
         transformerNotationDiff({ matchAlgorithm: "v3" }),
+        transformerTestStateReport(),
       ],
     },
   },
