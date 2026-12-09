@@ -1,6 +1,6 @@
 ---
 title: Testing Webapps
-pubDatetime: 2026-12-01T12:00:00+11:00
+pubDatetime: 2026-12-09T15:30:00+11:00
 tags:
   - fp
   - integration-testing
@@ -180,7 +180,7 @@ As such there are two DOM zippers available for Selenium:
    The zipper API is the same so it's a drop-in replacement.
 
 For Playwright there's only one DOM zipper available: `DomZipperPlaywright`.
-You could use `DomZippersFastAndSlow` yourself to pair it up with Jsoup if you wanted to,
+You _could_ use `DomZippersFastAndSlow` yourself to pair it up with Jsoup if you wanted to,
 but Playwright's fast enough and smart enough that it's not necessary.
 
 Let's compare Selenium and Playwright for performance.
@@ -402,7 +402,7 @@ we don't want to expose the zipper because that would facilitate dynamic lookups
 Next we'll want to create a DSL for our tests.
 This consists of _focuses_ and _actions_.
 
-First we'll create a Test State DSL and specify our types:
+First we'll create a Test State DSL and lock in our types:
 
 ```scala
 import com.microsoft.playwright.Page
@@ -892,9 +892,10 @@ Test State takes a different architectural approach, which gives you things none
 - If you can't use Scala or your E2E tests are short, Playwright is quite good.
 - If you're happy to write your tests in Scala (your webapp itself can be in any language!),
   then especially for large or deeply stateful integration suites,
-  [Test State](https://github.com/japgolly/test-state) is gonna solve a whole class of problems
-  that browser runners alone don't address.
+  [Test State](https://github.com/japgolly/test-state), with the power of 💪functional<br>🚀programming,
+  is gonna solve a whole class of problems that browser runners alone don't address.
 
 And that brings us to the end.
-I hope you've enjoyed reading this.
+I hope you've enjoyed reading this!
+Go forth, empowered.
 Happy coding and happy webapp testing!
