@@ -892,10 +892,10 @@ Test State takes a different architectural approach, which gives you things none
 - If you can't use Scala or your E2E tests are short, Playwright is quite good.
 - If you're happy to write your tests in Scala (your webapp itself can be in any language!),
   then especially for large or deeply stateful integration suites,
-  [Test State](https://github.com/japgolly/test-state), with the power of 💪functional<br>🚀programming,
+  [Test State](https://github.com/japgolly/test-state), with the power of
+  <span style="text-wrap:nowrap">💪functional</span> <span style="text-wrap:nowrap">🚀programming</span>,
   is gonna solve a whole class of problems that browser runners alone don't address.
 
 And that brings us to the end.
 I hope you've enjoyed reading this!
-Go forth, empowered.
 Happy coding and happy webapp testing!
