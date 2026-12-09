@@ -433,7 +433,7 @@ It includes all the features we've discussed, plus more.
 In one case at $WORK, I used it to rewrite a Selenium-based test suite, cutting runtime from 24 hours down to 20 minutes.
 It's quietly been around for years at this point, and is battle-tested by real-world usage.
 
-(I'll talk more about using it for webapp testing in another blog post.)
+(I talk more about using it for webapp testing in [the follow-up post](/blog/posts/2026/testing-webapps/).)
 
 ## A REST server example
 
@@ -624,6 +624,6 @@ We've made it to the end.
 Thank you for reading this far.
 I hope this has been as much fun to read as it was to write.
 
-Stay tuned for a follow-up post on testing webapps.
-If you can't wait, there are examples [available here](https://github.com/japgolly/test-state#examples)
+Check out the follow-up post on [Testing Webapps](/blog/posts/2026/testing-webapps/).
+There are also more examples [available here](https://github.com/japgolly/test-state#examples)
 that you can read through.

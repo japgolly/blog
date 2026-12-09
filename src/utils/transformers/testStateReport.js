@@ -17,7 +17,7 @@ export const transformerTestStateReport = () => ({
 
     const text = extractText(node);
 
-    if (/^\s*✘/.test(text)) {
+    if (/^\s*(?:✘|DomZipperException)/.test(text)) {
       this.addClassToHast(node, "report-fail");
       return;
     }

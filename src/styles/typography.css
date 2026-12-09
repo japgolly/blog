@@ -137,7 +137,7 @@
       @apply relative inline-block w-full bg-red-500/20 before:absolute before:-left-3 before:text-red-500 before:content-['-'];
     }
     .line.highlighted {
-      @apply inline-block w-full bg-slate-400/20;
+      @apply inline-block w-full bg-yellow-300/40 dark:bg-amber-400/40;
     }
     .highlighted-word {
       @apply border-border rounded-sm border px-0.5 py-px;
