@@ -604,6 +604,8 @@ val invariant =
    !(loginFormVisible.run(os) && accountInfoVisible.run(os)))
 ```
 
+_(`os` is short for "obs + state".)_
+
 That's all there is to it. Short and sweet.
 
 ### Running tests
