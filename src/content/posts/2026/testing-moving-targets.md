@@ -311,7 +311,7 @@ Now what about assertions? There are two kinds:
   <br>`(Obs, State) => Option[Err]`
 - "around" assertions: gather data before an action, and assert after an action.
   For example: _"assert the user count increases by 1"_.
-  <br>`(before: (Obs, State) => A, test: (Obs, State, A) => Option[Err])`
+  <br>`(before: (Obs, State) => A, test: (A, Obs, State) => Option[Err])`
 
 Assertions should have names, and like actions, their names should be functions so that live information can be
 presented in the report.
