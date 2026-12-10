@@ -325,7 +325,8 @@ This allows both for nicely reusable code and a clear API:
 val balance = dsl.focus("User's account balance").value(_.obs.balance)
 
 // Single value assertion usage
-balance.assert(0)
+balance.assert.equal(0)
+balance.assert.not.equal(0)
 balance.assert.increaseBy(100)
 balance.assert.noChange
 
@@ -334,7 +335,7 @@ val names = dsl.focus("User names").collection(_.obs.userNames)
 
 // Collection assertion usage
 names.assert.distinct
-names.assert.contains("Bob")
+names.assert.not.contains("Bob")
 names.assert.equalIgnoringOrder("Bob", "Jane")
 names.size.assert.decreaseBy(1)
 ```
