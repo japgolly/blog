@@ -240,7 +240,7 @@ And this on failure:
     ✓ Set password to ThisIsATestAccount123456!
     ✘ Click Login
       ✘ Post-conditions
-        ✘ Logged in user should be Some(test123), got None.
+        ✘ Logged in user should be Some("test123"), got None.
         ✘ Login form should be hidden.
   - Search for item
   - Add to cart
