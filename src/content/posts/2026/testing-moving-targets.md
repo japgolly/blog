@@ -363,7 +363,7 @@ they are stored separately. Let's imagine a test plan as follows, and trust that
 invariants before and after all the actions.
 
 ```scala
-case class TestPlan(invariants: Assertions, actions: Actions)
+case class TestPlan(actions: Actions, invariants: Assertions)
 ```
 
 We now have most of what we need. Let's add dynamic assertions and actions to our DSL:
