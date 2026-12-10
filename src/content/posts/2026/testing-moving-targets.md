@@ -248,8 +248,6 @@ And this on failure:
 Performed 3 actions, 3 checks.
 ```
 
-Ideally it would be nice and colourful too.
-
 ### Actions
 
 Now let's move on to our most basic building block: actions.
