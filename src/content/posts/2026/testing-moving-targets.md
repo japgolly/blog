@@ -201,7 +201,8 @@ Note that `Obs` doesn't have to observe your entire system on every step — you
 actually cares about. For a multi-page webapp, for instance, `Obs` is often a sum type representing whichever screen
 or view is currently active, so each observation only inspects what's actually visible.
 
-Next we'll create a DSL:
+Next we'll create a DSL. This allows us to provide a nice API to users that is separate from the more complex,
+internal structures that we'll create.
 
 ```scala
 class Dsl[F[_], Ref, Obs, State, Err] {
@@ -248,6 +249,13 @@ And this on failure:
 Performed 3 actions, 3 checks.
 ```
 
+As you can see,
+
+- multiple failure are reported
+- the failures clearly explain what went wrong
+- there's enough info to be able to trace through what happened
+- it's clear whereabouts in the test script the failure occurred — you can even see actions that were scheduled to run next but didn't
+
 ### Actions
 
 Now let's move on to our most basic building block: actions.
@@ -281,7 +289,7 @@ the `Option` is there to indicate an action can be skipped if its conditions are
 the `() => F` is there so that when we're in synchronous mode and not using effect monads,
 we have control over when the action executes;
 the result of `F` allows for failure or a state update;
-and the state update function `O => E Or S` also allows for failure.
+and the state update function `O => E Or S` also allows for failure and allows fresh observations to be considered on retry.
 
 Good thing we can hide it all behind a nice DSL so that usage looks like this:
 
@@ -297,7 +305,8 @@ val clickLoginButton =
 > it's natural for observations to also track elements on the page, as you can see from `obs.loginButton.click` above.
 > That way, all the CSS and page inspection is in one place.
 
-As for composition, let's use `>>` for sequencing, and `.group` to group multiple into a single.
+As for composition, let's use `>>` to sequence actions one after then other,
+and `.group` to group multiple actions into a single composite.
 
 ```scala
 val login = (enterUsername >> enterPassword >> clickLoginButton).group("Login")
@@ -314,7 +323,7 @@ Now what about assertions? There are two kinds:
   <br>`(before: (Obs, State) => A, test: (A, Obs, State) => Option[Err])`
 
 Assertions should have names, and like actions, their names should be functions so that live information can be
-presented in the report.
+presented in the report for tracing.
 Ideally there should be a nice DSL.
 Remember we talked about a separation of concerns — here it's wise to separate
 the subject of an assertion (which we'll call a _focus_) from the assertion logic itself.
@@ -437,8 +446,8 @@ It's quietly been around for years at this point, and is battle-tested by real-w
 ## A REST server example
 
 Let's look at a simple example of testing a JSON REST service.
-You might want to have this run against production after every deployment as a smoke test.
-Or you might run it on a schedule against your QA environment.
+You might want to have this run against production after every deployment as a smoke test,
+or you might run it on a schedule against your QA environment.
 
 For the sake of brevity, I'll omit some details like imports from the code snippets,
 but you can find the full code on GitHub:
